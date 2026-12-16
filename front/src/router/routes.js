@@ -10,6 +10,7 @@ const routes = [
       { path: '', component: () => import('pages/IndexPage.vue') },
       { path: 'ventas/nueva', component: () => import('pages/ventas/NuevaPage.vue') },
       { path: 'ventas', component: () => import('pages/ventas/IndexPage.vue') },
+      { path: 'cajas', component: () => import('pages/cajas/IndexPage.vue') },
       { path: 'cocina', component: () => import('pages/cocina/IndexPage.vue') },
       { path: 'clientes', component: () => import('pages/clientes/IndexPage.vue') },
       { path: 'productos', component: () => import('pages/productos/IndexPage.vue') },

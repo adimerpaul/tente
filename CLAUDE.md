@@ -72,9 +72,21 @@ Se usan **roles de spatie** con permisos (`role_has_permissions`); un usuario ti
 - `VentaController@store`: el precio **siempre** es el del producto (no se envía), cantidades enteras, el producto debe estar `disponible`. `tipo_pago` ∈ `EFECTIVO | QR | COMBINADO` con `monto_efectivo + monto_qr == total`. El descuento de cabecera se prorratea por línea.
 - **Snapshots**: la venta guarda `usuario_nombre`, `cliente_nombre`, `cliente_documento`; el detalle guarda `codigo`, `nombre`, `categoria`, `foto`, `precio_venta`. Reportes y dashboard se calculan sobre esos snapshots, nunca con joins a `users`/`productos`/`clientes`.
 - En `ventas/NuevaPage.vue` el cliente es un único `q-select` que busca por nombre mientras se escribe. Sin `cliente_id`, el backend busca un cliente con el `cliente_nombre` escrito y, si no existe, lo registra (sólo el nombre). Sin nombre se usa el genérico `SIN NOMBRE`.
-- `ticket` = número de pedido del día (se reinicia cada día); `numero` = `V-00000001` a partir del id, generado después del insert.
+- `ticket` = número de pedido del turno de caja (se reinicia con cada caja, no a medianoche); `numero` = `V-00000001` a partir del id, generado después del insert.
 - **Todo es para llevar (cajitas)**: `store` guarda siempre `tipo_consumo = LLEVAR` (ignora lo enviado; `MESA` queda sólo por compatibilidad) y la caja no muestra selector. Los chips de categoría usan `src/addons/categoriaIcon.js` (icono por palabra clave). Cada línea puede llevar `observacion` ("SIN CEBOLLA").
 - `estado` ∈ `COMPLETADA | ANULADA` (lo económico; reportes y dashboard filtran por `COMPLETADA`). Anular no toca nada más (no hay stock).
+
+## Caja (apertura y cierre)
+
+Hay **una sola caja** para todo el local. Tabla `cajas` (modelo `Caja`, `CajaController`): `estado` ∈ `ABIERTA | CERRADA`, y `abierta` (1 o NULL, única) impide dos abiertas a la vez. El turno cruza la medianoche (≈22:00 → 02:00), por eso `ventas.caja_id` y `movimientos.caja_id` definen el turno, no la fecha; para el mes cuenta `fecha_apertura`.
+
+- Sin caja abierta `POST /ventas` responde 422 ("No tienes tu caja abierta…"). Un ingreso/gasto sí se puede registrar sin caja: queda con `caja_id` null, sale en reportes pero en ningún cierre.
+- Cierre: `monto_esperado = monto_apertura + ventas en efectivo + ingresos en efectivo − gastos en efectivo`; `diferencia = monto_cierre − monto_esperado`. Los totales se congelan al cerrar: anular después una venta no cambia el cierre.
+- Venta, movimiento y cierre toman `Caja::actual(lock: true)` dentro de la transacción para no cruzarse.
+- Permisos (grupo `Caja`): `Abrir Caja`, `Cerrar Caja` (también Vendedor), `Ver Cierres de Caja`. Rutas: `GET /caja` (abierta + último cierre), `POST /cajas`, `PUT /cajas/{id}/cerrar`, `GET /cajas?mes=YYYY-MM`, `GET /cajas/{id}`, `/cajas-exportar/excel|pdf`.
+- Front: `components/CajaPanel.vue` (aviso, abrir, cerrar) en `ventas/IndexPage.vue` y `ventas/NuevaPage.vue`; historial mensual en `cajas/IndexPage.vue`; ticket con `printCierre`. Con caja abierta el listado de ventas filtra por turno (`caja_id`) y el efectivo en caja incluye el monto inicial.
+- La app móvil no abre ni cierra caja: sólo vende si ya está abierta.
+- Los tests abren una caja en `setUp`.
 
 ## Ingresos y gastos de caja
 
@@ -84,7 +96,7 @@ Cierre: `neto = ventas + ingresos − egresos`, `caja_efectivo = efectivo de ven
 
 ## Cocina
 
-`estado_cocina`: `PENDIENTE → PREPARANDO → LISTO → ENTREGADO`. `GET /cocina` (`Ver Cocina`) devuelve los pedidos de hoy no entregados + los últimos 10 entregados; `PUT /ventas/{id}/cocina` (`Actualizar Pedidos`) cambia el estado. La página `cocina/IndexPage.vue` refresca cada 8 s y pita (WebAudio) cuando entra un pedido nuevo. **Tiempo real**: se usa el servidor socket compartido por todos los proyectos (`socket/` es sólo copia de referencia: **no se modifica**). El backend publica por su canal genérico `POST {SOCKET_URL}/notify {event:'tente-cocina', data}` (`App\Support\CocinaSocket`, con `defer`, sin romper si el socket falla) al crear una venta (`NUEVO`), anularla (`ANULADO`) y en cada cambio de `estado_cocina`; `data.mensaje` trae el texto a leer. El front (`src/addons/cocinaSocket.js`, `VITE_API_SOCKET`) escucha en `MainLayout.vue`: muestra `proxy.$alert.kitchen` en cualquier página y **sólo en `/cocina`** lo lee con Web Speech API (voz elegida en el diálogo del header, guardada en localStorage `vozTente`). Quien tiene `Ver Cocina` oye NUEVO/ANULADO/PREPARANDO/LISTO; la caja (`Crear Ventas`) sólo PREPARANDO/LISTO. La cocina recarga con cada aviso y sólo sondea si no hay socket. En tests `SOCKET_URL` va vacío (`phpunit.xml`). Al cobrar, `ventas/NuevaPage.vue` ofrece imprimir el ticket del cliente y la comanda de cocina (`src/addons/ventaPrint.js`: `printSale`, `printKitchen`).
+`estado_cocina`: `PENDIENTE → PREPARANDO → LISTO → ENTREGADO`. `GET /cocina` (`Ver Cocina`) devuelve los pedidos de hoy y del turno abierto no entregados + los últimos 10 entregados; `PUT /ventas/{id}/cocina` (`Actualizar Pedidos`) cambia el estado. La página `cocina/IndexPage.vue` refresca cada 8 s y pita (WebAudio) cuando entra un pedido nuevo. **Tiempo real**: se usa el servidor socket compartido por todos los proyectos (`socket/` es sólo copia de referencia: **no se modifica**). El backend publica por su canal genérico `POST {SOCKET_URL}/notify {event:'tente-cocina', data}` (`App\Support\CocinaSocket`, con `defer`, sin romper si el socket falla) al crear una venta (`NUEVO`), anularla (`ANULADO`) y en cada cambio de `estado_cocina`; `data.mensaje` trae el texto a leer. El front (`src/addons/cocinaSocket.js`, `VITE_API_SOCKET`) escucha en `MainLayout.vue`: muestra `proxy.$alert.kitchen` en cualquier página y **sólo en `/cocina`** lo lee con Web Speech API (voz elegida en el diálogo del header, guardada en localStorage `vozTente`). Quien tiene `Ver Cocina` oye NUEVO/ANULADO/PREPARANDO/LISTO; la caja (`Crear Ventas`) sólo PREPARANDO/LISTO. La cocina recarga con cada aviso y sólo sondea si no hay socket. En tests `SOCKET_URL` va vacío (`phpunit.xml`). Al cobrar, `ventas/NuevaPage.vue` ofrece imprimir el ticket del cliente y la comanda de cocina (`src/addons/ventaPrint.js`: `printSale`, `printKitchen`).
 
 ## Reportes
 

@@ -1,6 +1,6 @@
 <template>
   <q-page class="q-pa-sm">
-    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">Ventas de hoy · cambia las fechas para ver el historial</div></div><q-space/>
+    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">{{turno?`Turno de la caja ${caja?.numero} · incluye lo vendido antes y después de medianoche`:'Cambia las fechas para ver el historial'}}</div></div><q-space/>
       <q-btn v-if="can('Ver Reportes')" dense flat color="primary" icon="insights" label="Reportes" no-caps class="q-mr-xs" to="/reportes"/>
       <q-btn-dropdown v-if="can('Registrar Movimientos')" dense unelevated color="secondary" icon="account_balance_wallet" label="Ingreso / egreso" no-caps class="q-mr-xs">
         <q-list dense style="min-width:200px">
@@ -10,6 +10,7 @@
       </q-btn-dropdown>
       <q-btn v-if="can('Crear Ventas')" dense unelevated color="primary" icon="point_of_sale" label="Nueva venta" no-caps to="/ventas/nueva"/>
     </div>
+    <CajaPanel v-model="caja" @loaded="cajaLista"/>
 
     <div class="row q-col-gutter-sm q-mb-sm">
       <div v-for="card in cards" :key="card.label" class="col-6 col-sm-4 col-md-2"><q-card flat bordered class="summary-card" :class="card.strong&&'summary-card--strong'"><q-card-section class="row items-center no-wrap q-pa-sm"><q-avatar :style="{background:card.color}" text-color="white" :icon="card.icon" size="34px"/><div class="q-ml-sm ellipsis"><div class="text-caption text-grey-7 ellipsis">{{card.label}}</div><div class="text-subtitle1 text-weight-bold">{{card.money?'Bs ':''}}{{card.money?money(card.value):card.value}}</div></div></q-card-section></q-card></div>
@@ -23,8 +24,8 @@
       <q-card-section class="row q-col-gutter-sm q-pa-sm items-center">
         <q-input v-model="movSearch" dense outlined debounce="300" clearable placeholder="Buscar concepto, categoría o usuario" class="col-12 col-md-4" @update:model-value="loadMovs"><template #prepend><q-icon name="search"/></template></q-input>
         <q-btn-toggle v-model="movTipo" dense no-caps unelevated toggle-color="secondary" color="grey-2" text-color="grey-9" :options="[{label:'Todos',value:null},{label:'Ingresos',value:'INGRESO',icon:'south_west'},{label:'Gastos',value:'EGRESO',icon:'north_east'}]" @update:model-value="loadMovs"/>
-        <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="load"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="load"/>
-        <div class="col-auto"><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
+        <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="byDate"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="byDate"/>
+        <div class="col-auto"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
       </q-card-section>
       <q-table dense flat :rows="movs" :columns="movColumns" row-key="id" :loading="movLoading" :rows-per-page-options="[0]" hide-pagination no-data-label="Sin ingresos ni gastos en el periodo">
         <template #body-cell-tipo="p"><q-td :props="p"><q-chip dense square :color="p.value==='INGRESO'?'positive':'negative'" text-color="white" :icon="p.value==='INGRESO'?'south_west':'north_east'" :label="p.value==='INGRESO'?'INGRESO':'GASTO'"/></q-td></template>
@@ -40,8 +41,8 @@
         <q-input v-model="search" dense outlined debounce="300" clearable placeholder="Buscar número, cliente, vendedor o estado" class="col-12 col-md-4" @update:model-value="load"><template #prepend><q-icon name="search"/></template></q-input>
         <q-select v-model="user" :options="summary.usuarios" option-label="name" dense outlined clearable label="Vendedor" class="col-12 col-md-2" @update:model-value="load"/>
         <q-select v-model="payment" :options="['EFECTIVO','QR','COMBINADO']" dense outlined clearable label="Pago" class="col-6 col-md-2" @update:model-value="load"/>
-        <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="load"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="load"/>
-        <div class="col-auto self-center"><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
+        <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="byDate"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="byDate"/>
+        <div class="col-auto self-center"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
       </q-card-section>
       <q-table dense flat :rows="rows" :columns="columns" row-key="id" :loading="loading" v-model:pagination="pagination" :rows-per-page-options="[50,100,200]" @request="onRequest">
         <template #body-cell-ticket="p"><q-td :props="p"><b class="text-secondary">#{{p.value}}</b><div class="text-caption text-grey-7">{{p.row.numero}}</div></q-td></template>
@@ -80,6 +81,7 @@
           <q-input :model-value="money(movQr)" dense outlined readonly label="QR Bs" class="col-6"/>
         </div>
         <q-input v-model="mov.observacion" dense outlined autogrow label="Observación"/>
+        <div v-if="caja===null" class="text-caption text-negative">No tienes tu caja abierta: este registro saldrá en los reportes, pero no en un cierre de caja.</div>
       </q-card-section>
       <q-card-actions align="right"><q-btn flat no-caps label="Cancelar" v-close-popup/><q-btn unelevated no-caps :color="mov.tipo==='INGRESO'?'positive':'negative'" icon="save" label="Guardar" type="submit" :loading="movSaving"/></q-card-actions>
     </q-form></q-card></q-dialog>
@@ -89,7 +91,8 @@
 <script setup>
 import {computed,getCurrentInstance,reactive,ref} from 'vue'
 import {printKitchen,printSale} from '../../addons/ventaPrint'
-// La pantalla abre con las ventas de hoy; limpiando las fechas se ve todo el historial.
+import CajaPanel from '../../components/CajaPanel.vue'
+// Con la caja abierta la pantalla muestra su turno; si no, las ventas de hoy; limpiando las fechas se ve todo el historial.
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const {proxy}=getCurrentInstance(),rows=ref([]),loading=ref(false),search=ref(''),from=ref(today()),to=ref(today()),user=ref(null),payment=ref(null),dialog=ref(false),selected=reactive({}),summary=reactive({efectivo:0,qr:0,total:0,descuento:0,cantidad:0,usuarios:[]})
 const pagination=ref({page:1,rowsPerPage:50,rowsNumber:0}),money=v=>Number(v||0).toFixed(2),can=p=>proxy.$store.hasPermission(p),maxItems=4
@@ -100,22 +103,27 @@ const emptyMov=tipo=>({tipo,concepto:'',categoria:'',monto:null,tipo_pago:'EFECT
 // Mixto: se escribe el efectivo y el QR es lo que falta para el monto.
 const movQr=computed(()=>Math.max(Math.round(((Number(mov.monto)||0)-(Number(mov.monto_efectivo)||0))*100)/100,0))
 const movColumns=[{name:'actions',label:'',align:'left'},{name:'numero',label:'Número',field:'numero',align:'left'},{name:'fecha',label:'Fecha',field:r=>formatDate(r.fecha),align:'left'},{name:'tipo',label:'Tipo',field:'tipo',align:'center'},{name:'concepto',label:'Concepto',field:'concepto',align:'left'},{name:'categoria',label:'Categoría',field:'categoria',align:'left'},{name:'tipo_pago',label:'Pago',field:'tipo_pago',align:'center',format:(v,r)=>v==='COMBINADO'?`MIXTO (Ef. ${money(r.monto_efectivo)} / QR ${money(r.monto_qr)})`:v},{name:'usuario',label:'Registró',field:'usuario_nombre',align:'left'},{name:'monto',label:'Monto',field:'monto',align:'right'},{name:'estado',label:'Estado',field:'estado',align:'center'}]
-function loadMovs(){if(!can('Ver Movimientos'))return;movLoading.value=true;proxy.$axios.get('/movimientos',{params:{q:movSearch.value,tipo:movTipo.value,desde:from.value,hasta:to.value,user_id:user.value?.id,per_page:0}}).then(r=>movs.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los ingresos y gastos')).finally(()=>movLoading.value=false)}
+function loadMovs(){if(!can('Ver Movimientos'))return;movLoading.value=true;proxy.$axios.get('/movimientos',{params:{q:movSearch.value,tipo:movTipo.value,...periodo(),user_id:user.value?.id,per_page:0}}).then(r=>movs.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los ingresos y gastos')).finally(()=>movLoading.value=false)}
 function openMov(tipo){Object.assign(mov,emptyMov(tipo));movDialog.value=true;proxy.$axios.get('/movimientos-catalogos').then(r=>cats.value=r.data.categorias).catch(()=>{})}
 function filterCats(val,update){update(()=>{const q=(val||'').toUpperCase();catOptions.value=(cats.value[mov.tipo]||[]).filter(c=>c.includes(q))})}
 async function saveMov(){movSaving.value=true;try{const{data}=await proxy.$axios.post('/movimientos',{...mov,categoria:mov.categoria||null,monto_efectivo:mov.tipo_pago==='COMBINADO'?(Number(mov.monto_efectivo)||0):null,monto_qr:mov.tipo_pago==='COMBINADO'?movQr.value:null});movDialog.value=false;proxy.$alert.success(`${data.tipo==='INGRESO'?'Ingreso':'Gasto'} ${data.numero} registrado: Bs ${money(data.monto)}`);loadSummary();loadMovs()}catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo registrar')}finally{movSaving.value=false}}
 function cancelMov(row){proxy.$alert.dialog(`¿Anular ${row.numero}?`,`${row.concepto} · Bs ${money(row.monto)}. Deja de sumar en caja y reportes.`).onOk(()=>proxy.$axios.put(`/movimientos/${row.id}/anular`).then(()=>{proxy.$alert.success('Registro anulado');loadSummary();loadMovs()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo anular')))}
 const columns=[{name:'actions',label:'',align:'left'},{name:'ticket',label:'Pedido',field:'ticket',align:'left'},{name:'fecha',label:'Fecha',field:r=>formatDate(r.fecha),align:'left'},{name:'cliente',label:'Cliente',field:'cliente_nombre',align:'left'},{name:'usuario',label:'Vendedor',field:'usuario_nombre',align:'left'},{name:'detalles',label:'Productos',field:'detalles',align:'left'},{name:'tipo_pago',label:'Pago',field:'tipo_pago',align:'center'},{name:'descuento',label:'Desc.',field:'descuento',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',align:'right'},{name:'estado',label:'Estado',field:'estado',align:'center'}]
 const detailColumns=[{name:'cantidad',label:'Cant.',field:'cantidad',align:'center'},{name:'nombre',label:'Producto',field:'nombre',align:'left'},{name:'precio',label:'Precio',field:'precio_venta',format:v=>`Bs ${money(v)}`,align:'right'},{name:'descuento',label:'Desc.',field:'descuento',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',align:'right'}]
-const params=()=>({q:search.value,desde:from.value,hasta:to.value,user_id:user.value?.id,tipo_pago:payment.value}),paymentColor=v=>v==='EFECTIVO'?'green':v==='QR'?'blue':'purple'
+const periodo=()=>turno.value?{caja_id:caja.value?.id}:{desde:from.value,hasta:to.value},params=()=>({q:search.value,...periodo(),user_id:user.value?.id,tipo_pago:payment.value}),paymentColor=v=>v==='EFECTIVO'?'green':v==='QR'?'blue':'purple'
 const kitchenColor=v=>({PENDIENTE:'negative',PREPARANDO:'orange',LISTO:'accent',ENTREGADO:'positive'})[v]||'grey'
-function setToday(){from.value=to.value=today();load()}
-function clearDates(){from.value=to.value='';load()}
+// El turno cruza la medianoche, por eso filtra por caja y no por fecha.
+const caja=ref(undefined),turno=ref(false);let cajaVista
+function setTurno(){turno.value=true;from.value=to.value='';load()}
+function byDate(){turno.value=false;load()}
+// Sólo recarga la lista cuando la caja cambia (primera carga, apertura o cierre).
+function cajaLista(){const id=caja.value?.id||null;if(id===cajaVista)return;cajaVista=id;if(id)setTurno();else setToday()}
+function setToday(){turno.value=false;from.value=to.value=today();load()}
+function clearDates(){turno.value=false;from.value=to.value='';load()}
 function formatDate(v){return v?new Date(v).toLocaleString('es-BO'):''}function load(){onRequest({pagination:{...pagination.value,page:1}});loadMovs()}function loadSummary(){proxy.$axios.get('/ventas-resumen',{params:params()}).then(r=>Object.assign(summary,r.data))}
 function onRequest({pagination:p}){loading.value=true;proxy.$axios.get('/ventas',{params:{...params(),page:p.page,per_page:p.rowsPerPage}}).then(r=>{rows.value=r.data.data;pagination.value={...p,rowsNumber:r.data.total};loadSummary()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar las ventas')).finally(()=>loading.value=false)}
 function showDetail(row){proxy.$axios.get(`/ventas/${row.id}`).then(r=>{Object.assign(selected,r.data);dialog.value=true})}function printRow(row,printer){proxy.$axios.get(`/ventas/${row.id}`).then(r=>printer(r.data))}
 function cancel(row){proxy.$alert.dialog(`¿Anular la venta ${row.numero}?`,'El pedido también sale de la pantalla de cocina.').onOk(()=>proxy.$axios.put(`/ventas/${row.id}/anular`).then(()=>{proxy.$alert.success('Venta anulada');load()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo anular')))}
-load()
 </script>
 
 <style scoped>.summary-card{border-radius:10px}.summary-card--strong{border-color:#e9682f;background:#fffaf5}.venta-productos{font-size:11px;line-height:13px;max-width:260px}</style>

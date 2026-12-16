@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Caja;
 use App\Models\Movimiento;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -68,7 +70,9 @@ class MovimientoController extends Controller
         };
         abort_if(abs(($cash + $qr) - $monto) > 0.009, 422, 'Los montos de efectivo y QR deben sumar el monto');
 
-        $movimiento = Movimiento::create([
+        // Con la caja abierta entra en su cierre; sin caja (un gasto de día) queda sólo en los reportes.
+        $movimiento = DB::transaction(fn () => Movimiento::create([
+            'caja_id' => Caja::actual(lock: true)?->id,
             'user_id' => $request->user()->id,
             'usuario_nombre' => $request->user()->name,
             'tipo' => $data['tipo'],
@@ -81,7 +85,7 @@ class MovimientoController extends Controller
             'estado' => 'REGISTRADO',
             'observacion' => $data['observacion'] ?? null,
             'fecha' => now(),
-        ]);
+        ]));
         $movimiento->update(['numero' => ($data['tipo'] === 'INGRESO' ? 'I-' : 'E-').str_pad((string) $movimiento->id, 8, '0', STR_PAD_LEFT)]);
 
         return response()->json($movimiento, 201);
@@ -96,7 +100,7 @@ class MovimientoController extends Controller
         return response()->json($movimiento->fresh());
     }
 
-    /** Filtro de fechas y usuario; lo comparten ventas-resumen y reportes. */
+    /** Filtro de fechas, usuario y turno de caja; lo comparten ventas-resumen y reportes. */
     public static function filtered($query, Request $request)
     {
         if ($from = $request->date('desde')) {
@@ -107,6 +111,9 @@ class MovimientoController extends Controller
         }
         if ($userId = $request->integer('user_id')) {
             $query->where('user_id', $userId);
+        }
+        if ($cajaId = $request->integer('caja_id')) {
+            $query->where('caja_id', $cajaId);
         }
 
         return $query;

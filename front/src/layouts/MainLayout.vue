@@ -181,6 +181,7 @@ const links = [
   { title: 'Inicio', icon: 'dashboard', link: '/', can: null },
   { title: 'Nueva venta', icon: 'point_of_sale', link: '/ventas/nueva', can: 'Crear Ventas' },
   { title: 'Ventas', icon: 'receipt_long', link: '/ventas', can: 'Ver Ventas' },
+  { title: 'Cierres de caja', icon: 'lock_clock', link: '/cajas', can: 'Ver Cierres de Caja' },
   { title: 'Cocina', icon: 'soup_kitchen', link: '/cocina', can: 'Ver Cocina' },
   { title: 'Clientes', icon: 'groups', link: '/clientes', can: 'Ver Clientes' },
   { title: 'Productos', icon: 'lunch_dining', link: '/productos', can: 'Ver Productos' },
