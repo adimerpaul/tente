@@ -72,18 +72,38 @@ class TenteTest extends TestCase
         }
     }
 
-    public function test_ticket_restarts_each_day(): void
+    public function test_ticket_follows_the_caja_not_the_calendar_day(): void
     {
-        Sanctum::actingAs($this->user('vendedor'));
-
-        $this->travelTo('2026-11-05 08:00:00');
-        $this->assertSame(1, $this->vender()->assertCreated()->json('ticket'));
+        Sanctum::actingAs($this->user('admin'));
         $this->travelTo('2026-11-05 23:50:00');
-        $this->assertSame(2, $this->vender()->assertCreated()->json('ticket'));
-        $this->travelTo('2026-11-06 00:10:00');
         $this->assertSame(1, $this->vender()->assertCreated()->json('ticket'));
-        $this->travelTo('2026-11-06 12:00:00');
+        $this->travelTo('2026-11-06 00:10:00');
         $this->assertSame(2, $this->vender()->assertCreated()->json('ticket'));
+
+        $this->putJson('/api/cajas/'.Caja::actual()->id.'/cerrar', ['monto_cierre' => 120])->assertOk();
+        $this->postJson('/api/cajas', ['monto_apertura' => 0])->assertCreated();
+        $this->assertSame(1, $this->vender()->assertCreated()->json('ticket'));
+    }
+
+    public function test_one_caja_is_shared_by_all_carritos(): void
+    {
+        Caja::query()->forceDelete();
+        $this->travelTo('2026-11-05 23:00:00');
+        Sanctum::actingAs($this->user('admin'));
+        $id = $this->postJson('/api/cajas', ['monto_apertura' => 100])->assertCreated()->json('id');
+        // Cada carrito lleva su numeración dentro de la misma caja.
+        $this->assertSame(1, $this->vender(['carrito' => 1])->assertCreated()->json('ticket'));
+        $this->assertSame(1, $this->vender(['carrito' => 2])->assertCreated()->json('ticket'));
+        $this->travelTo('2026-11-06 00:30:00');
+        $this->assertSame(2, $this->vender(['carrito' => 2])->assertCreated()->json('ticket'));
+        $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 20, 'tipo_pago' => 'EFECTIVO', 'carrito' => 2])
+            ->assertCreated()->assertJsonPath('caja_id', $id)->assertJsonPath('carrito', 2);
+
+        // El turno se puede mirar por carrito; el monto inicial es de la caja única y sólo cuenta en el total.
+        $this->assertEquals(260, $this->getJson("/api/ventas-resumen?caja_id={$id}")->json('caja_efectivo'));           // 100 + 180 - 20
+        $this->assertEquals(100, $this->getJson("/api/ventas-resumen?caja_id={$id}&carrito=2")->json('caja_efectivo')); // 120 - 20
+        $this->getJson('/api/cocina?carrito=2')->assertJsonCount(2, 'pedidos');
+        $this->putJson("/api/cajas/{$id}/cerrar", ['monto_cierre' => 260])->assertOk()->assertJsonPath('diferencia', '0.00')->assertJsonPath('ventas_cantidad', 3);
     }
 
     public function test_sale_with_default_client_name_uses_generic_client(): void

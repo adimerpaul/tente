@@ -72,14 +72,10 @@ class MovimientoController extends Controller
         };
         abort_if(abs(($cash + $qr) - $monto) > 0.009, 422, 'Los montos de efectivo y QR deben sumar el monto');
 
-<<<<<<< HEAD
-        $movimiento = Movimiento::create([
-            'carrito' => Carrito::asignado($request) ?? ($data['carrito'] ?? null),
-=======
         // Con la caja abierta entra en su cierre; sin caja (un gasto de día) queda sólo en los reportes.
         $movimiento = DB::transaction(fn () => Movimiento::create([
             'caja_id' => Caja::actual(lock: true)?->id,
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+            'carrito' => Carrito::asignado($request) ?? ($data['carrito'] ?? null),
             'user_id' => $request->user()->id,
             'usuario_nombre' => $request->user()->name,
             'tipo' => $data['tipo'],
@@ -108,11 +104,7 @@ class MovimientoController extends Controller
         return response()->json($movimiento->fresh());
     }
 
-<<<<<<< HEAD
-    /** Filtro de fechas, usuario y carrito; lo comparten ventas-resumen y reportes. */
-=======
-    /** Filtro de fechas, usuario y turno de caja; lo comparten ventas-resumen y reportes. */
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+    /** Filtro de fechas, usuario, carrito y turno de caja; lo comparten ventas-resumen y reportes. */
     public static function filtered($query, Request $request)
     {
         Carrito::aplicar($query, $request);

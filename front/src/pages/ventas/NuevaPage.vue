@@ -94,19 +94,13 @@
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { printKitchen, printSale } from '../../addons/ventaPrint'
 import { categoriaIcon } from '../../addons/categoriaIcon'
-<<<<<<< HEAD
 import { carritoCaja, carritoLabel, carritoOptions, guardarCarritoCaja, miCarrito } from '../../addons/carrito'
-const { proxy } = getCurrentInstance()
-const products=ref([]),loading=ref(false),saving=ref(false),search=ref(''),category=ref('TODOS'),tipoPago=ref('EFECTIVO'),recibido=ref(null),efectivo=ref(null)
-const clientOptions=ref([])
-// Vendedor de un carrito: el backend lo fija. Quien tiene todos elige en qué carrito vende (se recuerda en el equipo).
-const mio=computed(()=>miCarrito(proxy.$store)),carrito=ref(carritoCaja())
-=======
 import CajaPanel from '../../components/CajaPanel.vue'
 const { proxy } = getCurrentInstance()
 const products=ref([]),loading=ref(false),saving=ref(false),search=ref(''),category=ref('TODOS'),tipoPago=ref('EFECTIVO'),recibido=ref(null),efectivo=ref(null)
 const clientOptions=ref([]),caja=ref(undefined),panel=ref(null)
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+// Vendedor de un carrito: el backend lo fija. Quien tiene todos elige en qué carrito vende (se recuerda en el equipo).
+const mio=computed(()=>miCarrito(proxy.$store)),carrito=ref(carritoCaja())
 const money=v=>Number(v||0).toFixed(2),photo=f=>`${proxy.$imgBase}/images/${f}`
 const activeCart=computed({get:()=>proxy.$store.activeCart,set:v=>proxy.$store.setActiveCart(v)}),cart=computed(()=>proxy.$store.currentCart)
 const total=computed(()=>proxy.$store.cartTotal(proxy.$store.activeCart)),cambio=computed(()=>(Number(recibido.value)||0)-total.value)

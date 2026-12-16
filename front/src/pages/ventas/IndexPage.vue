@@ -1,10 +1,6 @@
 <template>
   <q-page class="q-pa-sm">
-<<<<<<< HEAD
-    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">Ventas de hoy · cambia las fechas para ver el historial<q-chip v-if="mio" dense square color="accent" text-color="white" icon="storefront" :label="carritoLabel(mio)" class="q-ml-sm"/></div></div><q-space/>
-=======
-    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">{{turno?`Turno de la caja ${caja?.numero} · incluye lo vendido antes y después de medianoche`:'Cambia las fechas para ver el historial'}}</div></div><q-space/>
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">{{turno?`Turno de la caja ${caja?.numero} · incluye lo vendido antes y después de medianoche`:'Cambia las fechas para ver el historial'}}<q-chip v-if="mio" dense square color="accent" text-color="white" icon="storefront" :label="carritoLabel(mio)" class="q-ml-sm"/></div></div><q-space/>
       <q-btn v-if="can('Ver Reportes')" dense flat color="primary" icon="insights" label="Reportes" no-caps class="q-mr-xs" to="/reportes"/>
       <q-btn-dropdown v-if="can('Registrar Movimientos')" dense unelevated color="secondary" icon="account_balance_wallet" label="Ingreso / egreso" no-caps class="q-mr-xs">
         <q-list dense style="min-width:200px">
@@ -98,13 +94,9 @@
 <script setup>
 import {computed,getCurrentInstance,reactive,ref} from 'vue'
 import {printKitchen,printSale} from '../../addons/ventaPrint'
-<<<<<<< HEAD
 import {carritoLabel,carritoOptions,miCarrito} from '../../addons/carrito'
-// La pantalla abre con las ventas de hoy; limpiando las fechas se ve todo el historial.
-=======
 import CajaPanel from '../../components/CajaPanel.vue'
 // Con la caja abierta la pantalla muestra su turno; si no, las ventas de hoy; limpiando las fechas se ve todo el historial.
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const {proxy}=getCurrentInstance(),rows=ref([]),loading=ref(false),search=ref(''),from=ref(today()),to=ref(today()),user=ref(null),payment=ref(null),dialog=ref(false),selected=reactive({}),summary=reactive({efectivo:0,qr:0,total:0,descuento:0,cantidad:0,usuarios:[]})
 // Con carrito asignado el backend ya filtra; quien tiene todos elige uno o ve todos.
@@ -116,24 +108,15 @@ const tab=ref('ventas'),movs=ref([]),movLoading=ref(false),movSearch=ref(''),mov
 const emptyMov=tipo=>({tipo,concepto:'',categoria:'',monto:null,tipo_pago:'EFECTIVO',monto_efectivo:null,observacion:'',carrito:carrito.value}),mov=reactive(emptyMov('EGRESO'))
 // Mixto: se escribe el efectivo y el QR es lo que falta para el monto.
 const movQr=computed(()=>Math.max(Math.round(((Number(mov.monto)||0)-(Number(mov.monto_efectivo)||0))*100)/100,0))
-<<<<<<< HEAD
 const movColumns=[{name:'actions',label:'',align:'left'},{name:'numero',label:'Número',field:'numero',align:'left'},{name:'fecha',label:'Fecha',field:r=>formatDate(r.fecha),align:'left'},{name:'tipo',label:'Tipo',field:'tipo',align:'center'},{name:'carrito',label:'Carrito',field:'carrito',align:'center',format:v=>v?`C${v}`:'—'},{name:'concepto',label:'Concepto',field:'concepto',align:'left'},{name:'categoria',label:'Categoría',field:'categoria',align:'left'},{name:'tipo_pago',label:'Pago',field:'tipo_pago',align:'center',format:(v,r)=>v==='COMBINADO'?`MIXTO (Ef. ${money(r.monto_efectivo)} / QR ${money(r.monto_qr)})`:v},{name:'usuario',label:'Registró',field:'usuario_nombre',align:'left'},{name:'monto',label:'Monto',field:'monto',align:'right'},{name:'estado',label:'Estado',field:'estado',align:'center'}]
-function loadMovs(){if(!can('Ver Movimientos'))return;movLoading.value=true;proxy.$axios.get('/movimientos',{params:{q:movSearch.value,tipo:movTipo.value,desde:from.value,hasta:to.value,user_id:user.value?.id,carrito:carrito.value,per_page:0}}).then(r=>movs.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los ingresos y gastos')).finally(()=>movLoading.value=false)}
-=======
-const movColumns=[{name:'actions',label:'',align:'left'},{name:'numero',label:'Número',field:'numero',align:'left'},{name:'fecha',label:'Fecha',field:r=>formatDate(r.fecha),align:'left'},{name:'tipo',label:'Tipo',field:'tipo',align:'center'},{name:'concepto',label:'Concepto',field:'concepto',align:'left'},{name:'categoria',label:'Categoría',field:'categoria',align:'left'},{name:'tipo_pago',label:'Pago',field:'tipo_pago',align:'center',format:(v,r)=>v==='COMBINADO'?`MIXTO (Ef. ${money(r.monto_efectivo)} / QR ${money(r.monto_qr)})`:v},{name:'usuario',label:'Registró',field:'usuario_nombre',align:'left'},{name:'monto',label:'Monto',field:'monto',align:'right'},{name:'estado',label:'Estado',field:'estado',align:'center'}]
-function loadMovs(){if(!can('Ver Movimientos'))return;movLoading.value=true;proxy.$axios.get('/movimientos',{params:{q:movSearch.value,tipo:movTipo.value,...periodo(),user_id:user.value?.id,per_page:0}}).then(r=>movs.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los ingresos y gastos')).finally(()=>movLoading.value=false)}
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+function loadMovs(){if(!can('Ver Movimientos'))return;movLoading.value=true;proxy.$axios.get('/movimientos',{params:{q:movSearch.value,tipo:movTipo.value,...periodo(),user_id:user.value?.id,carrito:carrito.value,per_page:0}}).then(r=>movs.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los ingresos y gastos')).finally(()=>movLoading.value=false)}
 function openMov(tipo){Object.assign(mov,emptyMov(tipo));movDialog.value=true;proxy.$axios.get('/movimientos-catalogos').then(r=>cats.value=r.data.categorias).catch(()=>{})}
 function filterCats(val,update){update(()=>{const q=(val||'').toUpperCase();catOptions.value=(cats.value[mov.tipo]||[]).filter(c=>c.includes(q))})}
 async function saveMov(){movSaving.value=true;try{const{data}=await proxy.$axios.post('/movimientos',{...mov,categoria:mov.categoria||null,monto_efectivo:mov.tipo_pago==='COMBINADO'?(Number(mov.monto_efectivo)||0):null,monto_qr:mov.tipo_pago==='COMBINADO'?movQr.value:null});movDialog.value=false;proxy.$alert.success(`${data.tipo==='INGRESO'?'Ingreso':'Gasto'} ${data.numero} registrado: Bs ${money(data.monto)}`);loadSummary();loadMovs()}catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo registrar')}finally{movSaving.value=false}}
 function cancelMov(row){proxy.$alert.dialog(`¿Anular ${row.numero}?`,`${row.concepto} · Bs ${money(row.monto)}. Deja de sumar en caja y reportes.`).onOk(()=>proxy.$axios.put(`/movimientos/${row.id}/anular`).then(()=>{proxy.$alert.success('Registro anulado');loadSummary();loadMovs()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo anular')))}
 const columns=[{name:'actions',label:'',align:'left'},{name:'ticket',label:'Pedido',field:'ticket',align:'left'},{name:'fecha',label:'Fecha',field:r=>formatDate(r.fecha),align:'left'},{name:'cliente',label:'Cliente',field:'cliente_nombre',align:'left'},{name:'usuario',label:'Vendedor',field:'usuario_nombre',align:'left'},{name:'detalles',label:'Productos',field:'detalles',align:'left'},{name:'tipo_pago',label:'Pago',field:'tipo_pago',align:'center'},{name:'descuento',label:'Desc.',field:'descuento',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',align:'right'},{name:'estado',label:'Estado',field:'estado',align:'center'}]
 const detailColumns=[{name:'cantidad',label:'Cant.',field:'cantidad',align:'center'},{name:'nombre',label:'Producto',field:'nombre',align:'left'},{name:'precio',label:'Precio',field:'precio_venta',format:v=>`Bs ${money(v)}`,align:'right'},{name:'descuento',label:'Desc.',field:'descuento',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',align:'right'}]
-<<<<<<< HEAD
-const params=()=>({q:search.value,desde:from.value,hasta:to.value,user_id:user.value?.id,tipo_pago:payment.value,carrito:carrito.value}),paymentColor=v=>v==='EFECTIVO'?'green':v==='QR'?'blue':'purple'
-=======
-const periodo=()=>turno.value?{caja_id:caja.value?.id}:{desde:from.value,hasta:to.value},params=()=>({q:search.value,...periodo(),user_id:user.value?.id,tipo_pago:payment.value}),paymentColor=v=>v==='EFECTIVO'?'green':v==='QR'?'blue':'purple'
->>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
+const periodo=()=>turno.value?{caja_id:caja.value?.id}:{desde:from.value,hasta:to.value},params=()=>({q:search.value,...periodo(),user_id:user.value?.id,tipo_pago:payment.value,carrito:carrito.value}),paymentColor=v=>v==='EFECTIVO'?'green':v==='QR'?'blue':'purple'
 const kitchenColor=v=>({PENDIENTE:'negative',PREPARANDO:'orange',LISTO:'accent',ENTREGADO:'positive'})[v]||'grey'
 // El turno cruza la medianoche, por eso filtra por caja y no por fecha.
 const caja=ref(undefined),turno=ref(false);let cajaVista
