@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Caja;
 use App\Models\Cliente;
 use App\Models\Movimiento;
 use App\Models\Producto;
@@ -37,6 +38,8 @@ class VentaController extends Controller
         $mov = MovimientoController::totales(fn () => MovimientoController::filtered(Movimiento::query(), $request));
         $efectivo = (float) (clone $query)->sum('monto_efectivo');
         $total = (float) (clone $query)->sum('total');
+        // Al mirar un turno, el efectivo en caja incluye el monto con que se abrió.
+        $apertura = $request->integer('caja_id') ? (float) Caja::whereKey($request->integer('caja_id'))->value('monto_apertura') : 0.0;
 
         return response()->json([
             'efectivo' => $efectivo,
@@ -46,8 +49,13 @@ class VentaController extends Controller
             'cantidad' => (clone $query)->count(),
             ...$mov,
             'neto' => round($total + $mov['ingresos'] - $mov['egresos'], 2),
+<<<<<<< HEAD
             'caja_efectivo' => round($efectivo + $mov['ingresos_efectivo'] - $mov['egresos_efectivo'], 2),
             'usuarios' => User::when(Carrito::asignado($request), fn ($q, $c) => $q->where('carrito', $c))->orderBy('name')->get(['id', 'name']),
+=======
+            'caja_efectivo' => round($apertura + $efectivo + $mov['ingresos_efectivo'] - $mov['egresos_efectivo'], 2),
+            'usuarios' => User::orderBy('name')->get(['id', 'name']),
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
         ]);
     }
 
@@ -79,6 +87,8 @@ class VentaController extends Controller
         ]);
 
         $venta = DB::transaction(function () use ($request, $data) {
+            $caja = Caja::actual(lock: true);
+            abort_unless($caja, 422, 'No tienes tu caja abierta. Abre la caja para poder vender');
             $items = [];
             $subtotal = 0;
             foreach ($data['detalles'] as $detail) {
@@ -111,6 +121,7 @@ class VentaController extends Controller
             }
             $esGenerico = ! $cliente || $cliente->id === Cliente::SIN_NOMBRE;
 
+<<<<<<< HEAD
             // El vendedor de un carrito vende siempre en el suyo; quien tiene todos puede elegir uno.
             $carrito = Carrito::asignado($request) ?? ($data['carrito'] ?? null);
 
@@ -118,8 +129,13 @@ class VentaController extends Controller
             $ticket = (int) Venta::whereBetween('fecha', [now()->startOfDay(), now()->endOfDay()])
                 ->when($carrito, fn ($q) => $q->where('carrito', $carrito), fn ($q) => $q->whereNull('carrito'))
                 ->lockForUpdate()->max('ticket') + 1;
+=======
+            // Número de pedido del turno: el cocinero y el cliente se guían por él. No se reinicia a medianoche.
+            $ticket = (int) Venta::where('caja_id', $caja->id)->lockForUpdate()->max('ticket') + 1;
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
 
             $sale = Venta::create([
+                'caja_id' => $caja->id,
                 'ticket' => $ticket,
                 'carrito' => $carrito,
                 'user_id' => $request->user()->id,
@@ -203,15 +219,22 @@ class VentaController extends Controller
     // ── Cocina ───────────────────────────────────────────────
 
     /**
-     * Pedidos para la pantalla de cocina: los de hoy que todavía no se entregaron,
+     * Pedidos para la pantalla de cocina: los de hoy y los del turno abierto (aunque haya
+     * empezado antes de medianoche) que todavía no se entregaron,
      * más los últimos entregados para poder deshacer un toque equivocado.
      */
     public function cocina(Request $request)
     {
         $this->authorizeAction($request, 'Ver Cocina');
+        $cajaId = Caja::actual()?->id;
         $base = fn () => Venta::with('detalles:id,venta_id,nombre,cantidad,observacion')
+<<<<<<< HEAD
             ->where('estado', 'COMPLETADA')->whereDate('fecha', today())
             ->when(Carrito::filtro($request), fn ($q, $c) => $q->where('carrito', $c));
+=======
+            ->where('estado', 'COMPLETADA')
+            ->where(fn ($q) => $q->whereDate('fecha', today())->when($cajaId, fn ($q) => $q->orWhere('caja_id', $cajaId)));
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
 
         return response()->json([
             'pedidos' => $base()->whereIn('estado_cocina', ['PENDIENTE', 'PREPARANDO', 'LISTO'])->orderBy('fecha')->get(),
@@ -393,6 +416,9 @@ class VentaController extends Controller
         }
         if ($userId = $request->integer('user_id')) {
             $query->where('user_id', $userId);
+        }
+        if ($cajaId = $request->integer('caja_id')) {
+            $query->where('caja_id', $cajaId);
         }
         if ($clienteId = $request->integer('cliente_id')) {
             $query->where('cliente_id', $clienteId);

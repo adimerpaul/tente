@@ -1,5 +1,6 @@
 <template>
   <q-page class="q-pa-sm">
+    <CajaPanel ref="panel" v-model="caja"/>
     <div class="row q-col-gutter-sm">
       <!-- MENÚ -->
       <div class="col-12 col-md-7 col-lg-8">
@@ -80,7 +81,7 @@
             </div>
             <div class="row q-col-gutter-xs q-mt-sm">
               <div class="col-4"><q-btn class="full-width" outline color="grey-8" icon="delete_sweep" label="Vaciar" no-caps :disable="!cart.items.length" @click="clearCart"/></div>
-              <div class="col-8"><q-btn class="full-width" unelevated color="primary" icon="check_circle" :label="`Cobrar Bs ${money(total)}`" no-caps size="md" :loading="saving" :disable="!cart.items.length" @click="checkout"/></div>
+              <div class="col-8"><q-btn class="full-width" unelevated color="primary" icon="check_circle" :label="caja===null?'Caja cerrada':`Cobrar Bs ${money(total)}`" no-caps size="md" :loading="saving" :disable="!cart.items.length||caja===null" @click="checkout"/></div>
             </div>
           </q-card-section>
         </q-card>
@@ -93,12 +94,19 @@
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { printKitchen, printSale } from '../../addons/ventaPrint'
 import { categoriaIcon } from '../../addons/categoriaIcon'
+<<<<<<< HEAD
 import { carritoCaja, carritoLabel, carritoOptions, guardarCarritoCaja, miCarrito } from '../../addons/carrito'
 const { proxy } = getCurrentInstance()
 const products=ref([]),loading=ref(false),saving=ref(false),search=ref(''),category=ref('TODOS'),tipoPago=ref('EFECTIVO'),recibido=ref(null),efectivo=ref(null)
 const clientOptions=ref([])
 // Vendedor de un carrito: el backend lo fija. Quien tiene todos elige en qué carrito vende (se recuerda en el equipo).
 const mio=computed(()=>miCarrito(proxy.$store)),carrito=ref(carritoCaja())
+=======
+import CajaPanel from '../../components/CajaPanel.vue'
+const { proxy } = getCurrentInstance()
+const products=ref([]),loading=ref(false),saving=ref(false),search=ref(''),category=ref('TODOS'),tipoPago=ref('EFECTIVO'),recibido=ref(null),efectivo=ref(null)
+const clientOptions=ref([]),caja=ref(undefined),panel=ref(null)
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
 const money=v=>Number(v||0).toFixed(2),photo=f=>`${proxy.$imgBase}/images/${f}`
 const activeCart=computed({get:()=>proxy.$store.activeCart,set:v=>proxy.$store.setActiveCart(v)}),cart=computed(()=>proxy.$store.currentCart)
 const total=computed(()=>proxy.$store.cartTotal(proxy.$store.activeCart)),cambio=computed(()=>(Number(recibido.value)||0)-total.value)
@@ -127,7 +135,7 @@ async function checkout(){
     proxy.$store.resetCart();recibido.value=null;efectivo.value=null;tipoPago.value='EFECTIVO'
     proxy.$alert.choose(`Pedido #${data.ticket}${data.carrito?` · ${carritoLabel(data.carrito)}`:''} registrado`,`${data.numero} · Total Bs ${money(data.total)}${data.recibido?` · Cambio Bs ${money(data.recibido-data.total)}`:''}`,[{label:'Ticket del cliente',value:'cliente'},{label:'Comanda de cocina',value:'cocina'}],['cliente','cocina'],'Imprimir','No imprimir')
       .onOk(sel=>{if(sel.includes('cliente'))printSale(data);if(sel.includes('cocina'))setTimeout(()=>printKitchen(data),sel.includes('cliente')?800:0)})
-  }catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo registrar la venta')}finally{saving.value=false}
+  }catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo registrar la venta');if(e.response?.status===422)panel.value?.load()}finally{saving.value=false}
 }
 onMounted(loadProducts)
 </script>

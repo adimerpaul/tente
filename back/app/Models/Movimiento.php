@@ -20,7 +20,11 @@ class Movimiento extends Model implements AuditableContract
     ];
 
     protected $fillable = [
+<<<<<<< HEAD
         'numero', 'carrito', 'user_id', 'usuario_nombre', 'tipo', 'concepto', 'categoria',
+=======
+        'caja_id', 'numero', 'user_id', 'usuario_nombre', 'tipo', 'concepto', 'categoria',
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
         'monto', 'tipo_pago', 'monto_efectivo', 'monto_qr', 'estado', 'observacion', 'fecha',
     ];
 

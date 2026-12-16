@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Caja;
 use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\User;
@@ -16,6 +17,13 @@ use Tests\TestCase;
 class TenteTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** Sin caja abierta no se vende: los tests arrancan con una, salvo los que prueban la caja. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Caja::create(['numero' => 'C-TEST', 'estado' => 'ABIERTA', 'abierta' => 1, 'usuario_apertura' => 'TEST', 'fecha_apertura' => now(), 'monto_apertura' => 0]);
+    }
 
     private function user(string $username): User
     {
@@ -227,6 +235,62 @@ class TenteTest extends TestCase
         $this->assertCount(4, $report->json('movimientos'));
         $this->get('/api/reportes-exportar/excel')->assertOk();
         $this->get('/api/reportes-exportar/pdf')->assertOk();
+    }
+
+    public function test_caja_se_abre_se_vende_y_se_cierra_cruzando_la_medianoche(): void
+    {
+        Caja::query()->forceDelete();
+        $this->travelTo('2026-11-30 22:00:00');
+        Sanctum::actingAs($this->user('vendedor'));
+
+        $this->getJson('/api/caja')->assertOk()->assertJsonPath('caja', null);
+        $this->vender()->assertStatus(422)->assertJsonPath('message', 'No tienes tu caja abierta. Abre la caja para poder vender');
+        $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas de día', 'monto' => 7, 'tipo_pago' => 'EFECTIVO'])
+            ->assertCreated()->assertJsonPath('caja_id', null);
+        $this->postJson('/api/cajas', [])->assertStatus(422);
+        $id = $this->postJson('/api/cajas', ['monto_apertura' => 100])->assertCreated()->assertJsonPath('estado', 'ABIERTA')->json('id');
+        $this->postJson('/api/cajas', ['monto_apertura' => 5])->assertStatus(422)->assertJsonPath('message', 'Ya hay una caja abierta por VENDEDOR TENTÉ');
+
+        $this->assertSame(1, $this->vender()->assertCreated()->json('ticket')); // 60 efectivo
+        $this->travelTo('2026-12-01 01:00:00');
+        // Pasada la medianoche sigue el mismo turno: ni el número de pedido ni la cocina se reinician.
+        $this->assertSame(2, $this->vender(['tipo_pago' => 'QR'])->assertCreated()->json('ticket'));
+        $this->getJson('/api/cocina')->assertJsonCount(2, 'pedidos');
+        $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 20, 'tipo_pago' => 'EFECTIVO'])->assertCreated()->assertJsonPath('caja_id', $id);
+        $this->assertEquals(140, $this->getJson('/api/caja')->json('caja.monto_esperado')); // 100 + 60 - 20
+        $resumen = $this->getJson("/api/ventas-resumen?caja_id={$id}")->assertOk();
+        $this->assertEquals(120, $resumen->json('total'));
+        $this->assertEquals(140, $resumen->json('caja_efectivo'));
+
+        $this->travelTo('2026-12-01 02:00:00');
+        $this->putJson("/api/cajas/{$id}/cerrar", [])->assertStatus(422);
+        $this->putJson("/api/cajas/{$id}/cerrar", ['monto_cierre' => 135, 'observacion' => 'faltó cambio'])->assertOk()
+            ->assertJsonPath('estado', 'CERRADA')->assertJsonPath('diferencia', '-5.00')->assertJsonPath('usuario_cierre', 'VENDEDOR TENTÉ')
+            ->assertJsonPath('por_producto.0.nombre', 'HAMBURGUESA SIMPLE')->assertJsonCount(1, 'movimientos');
+        $this->putJson("/api/cajas/{$id}/cerrar", ['monto_cierre' => 1])->assertStatus(422);
+        $this->vender()->assertStatus(422);
+        $this->getJson('/api/caja')->assertJsonPath('caja', null)->assertJsonPath('ultima.monto_cierre', '135.00');
+        $this->getJson('/api/cajas')->assertForbidden();
+
+        // El turno siguiente vuelve a empezar en el pedido 1, aunque sea el mismo día calendario.
+        $this->travelTo('2026-12-01 22:00:00');
+        $this->postJson('/api/cajas', ['monto_apertura' => 135])->assertCreated();
+        $this->assertSame(1, $this->vender()->assertCreated()->json('ticket'));
+
+        Sanctum::actingAs($this->user('admin'));
+        // El turno es del mes en que se abrió; la caja abierta se lista pero no suma en el resumen.
+        $nov = $this->getJson('/api/cajas?mes=2026-11')->assertOk()->assertJsonCount(1, 'cajas')->assertJsonPath('resumen.cierres', 1);
+        $this->assertEquals(120, $nov->json('resumen.ventas_total'));
+        $this->assertEquals(-5, $nov->json('resumen.faltantes'));
+        $dic = $this->getJson('/api/cajas')->assertOk()->assertJsonCount(1, 'cajas')->assertJsonPath('resumen.cierres', 0);
+        $this->assertEquals(60, $dic->json('cajas.0.ventas_total'));
+        $this->getJson("/api/cajas/{$id}")->assertOk()->assertJsonPath('numero', $nov->json('cajas.0.numero'));
+        $this->getJson('/api/cajas?mes=xx')->assertStatus(422);
+        $this->get('/api/cajas-exportar/excel?mes=2026-11')->assertOk();
+        $this->get('/api/cajas-exportar/pdf?mes=2026-11')->assertOk();
+
+        Sanctum::actingAs($this->user('cocinero'));
+        $this->postJson('/api/cajas', ['monto_apertura' => 1])->assertForbidden();
     }
 
     public function test_vendor_cannot_see_reports_or_users(): void

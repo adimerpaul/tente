@@ -39,3 +39,23 @@ export function printKitchen (sale) {
   <table class="cocina"><tbody>${rows}</tbody></table>${sale.observacion ? `<div class="line"></div><div class="nota">${esc(sale.observacion)}</div>` : ''}<div class="line"></div></div>`
   new Printd().print(element, [css])
 }
+
+/** Reporte de cierre de caja: arqueo, platos vendidos e ingresos/gastos del turno. */
+export function printCierre (caja) {
+  const company = companyData()
+  const row = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="right">${money(value)}</td></tr>`
+  const date = value => new Date(value).toLocaleString('es-BO')
+  const difference = Number(caja.diferencia)
+  const products = (caja.por_producto || []).map(p => row(`${Number(p.cantidad)} × ${p.nombre}`, p.total)).join('')
+  const movs = (caja.movimientos || []).map(m => row(`${m.tipo === 'INGRESO' ? '+' : '-'} ${m.concepto} (${m.tipo_pago})`, m.monto)).join('')
+  const notes = [caja.observacion_apertura, caja.observacion_cierre].filter(Boolean)
+  const element = document.createElement('div')
+  element.innerHTML = `<div class="ticket"><div class="center"><b>${esc(company.nombre_empresa || 'Tenté')}</b></div><h2>${caja.fecha_cierre ? 'CIERRE DE CAJA' : 'CAJA ABIERTA'}</h2><div class="center"><b>${esc(caja.numero)}</b></div><div class="line"></div>
+  <div>Apertura: ${date(caja.fecha_apertura)}<br>Abrió: ${esc(caja.usuario_apertura)}${caja.fecha_cierre ? `<br>Cierre: ${date(caja.fecha_cierre)}<br>Cerró: ${esc(caja.usuario_cierre)}` : ''}</div><div class="line"></div>
+  <table>${row(`Total vendido (${caja.ventas_cantidad} pedidos)`, caja.ventas_total, 'bold')}${row('Cobrado por QR', caja.ventas_qr)}${row('Cobrado en efectivo', caja.ventas_efectivo)}</table><div class="line"></div>
+  <table>${row('Monto inicial', caja.monto_apertura)}${row('+ Ventas en efectivo', caja.ventas_efectivo)}${row('+ Ingresos en efectivo', caja.ingresos_efectivo)}${row('- Gastos en efectivo', caja.egresos_efectivo)}${row('EFECTIVO ESPERADO', caja.monto_esperado, 'bold')}
+  ${caja.fecha_cierre ? row('ENTREGADO Bs', caja.monto_cierre, 'bold total') + row(difference === 0 ? 'La caja cuadra' : difference < 0 ? 'FALTANTE' : 'SOBRANTE', Math.abs(difference), 'bold') : ''}</table>
+  ${products ? `<div class="line"></div><b>Platos vendidos</b><table>${products}</table>` : ''}${movs ? `<div class="line"></div><b>Ingresos y gastos</b><table>${movs}</table>` : ''}
+  ${notes.length ? `<div class="line"></div><div class="nota">${notes.map(esc).join('<br>')}</div>` : ''}<div class="line"></div><br><br><div class="center">_______________________<br>Firma responsable</div></div>`
+  new Printd().print(element, [css])
+}

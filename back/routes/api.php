@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CajaController;
 use App\Http\Controllers\ClienteController;
 use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\MovimientoController;
@@ -55,6 +56,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/movimientos-catalogos', [MovimientoController::class, 'catalogos']);
     Route::post('/movimientos', [MovimientoController::class, 'store']);
     Route::put('/movimientos/{movimiento}/anular', [MovimientoController::class, 'cancel']);
+
+    Route::get('/caja', [CajaController::class, 'actual']);
+    Route::get('/cajas', [CajaController::class, 'index']);
+    Route::post('/cajas', [CajaController::class, 'abrir']);
+    Route::get('/cajas/{caja}', [CajaController::class, 'show']);
+    Route::put('/cajas/{caja}/cerrar', [CajaController::class, 'cerrar']);
+    Route::get('/cajas-exportar/excel', [CajaController::class, 'exportExcel']);
+    Route::get('/cajas-exportar/pdf', [CajaController::class, 'exportPdf']);
 
     Route::get('/cocina', [VentaController::class, 'cocina']);
     Route::put('/ventas/{venta}/cocina', [VentaController::class, 'updateCocina']);

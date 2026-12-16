@@ -41,16 +41,7 @@ class ReporteController extends Controller
         $this->authorizeAction($request, 'Ver Reportes');
         $datos = $this->datos($request);
         $contexto = $this->contexto($request);
-        $empresa = Configuracion::first();
-        $logo = $empresa?->logo && is_file(public_path('images/'.$empresa->logo)) ? public_path('images/'.$empresa->logo) : null;
-        // dompdf no lee webp de forma fiable: el logo va como PNG en base64.
-        $logoData = null;
-        if ($logo && ($image = @imagecreatefromstring(file_get_contents($logo)))) {
-            ob_start();
-            imagepng($image);
-            $logoData = 'data:image/png;base64,'.base64_encode(ob_get_clean());
-            imagedestroy($image);
-        }
+        $logoData = Configuracion::first()?->logoPng();
 
         return Pdf::loadView('ventas.reporte', compact('datos', 'contexto', 'logoData'))->setPaper('letter', 'portrait')
             ->download('reporte_ventas_'.now()->format('Ymd_His').'.pdf');

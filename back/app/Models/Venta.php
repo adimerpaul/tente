@@ -14,7 +14,11 @@ class Venta extends Model implements AuditableContract
     public const ESTADOS_COCINA = ['PENDIENTE', 'PREPARANDO', 'LISTO', 'ENTREGADO'];
 
     protected $fillable = [
+<<<<<<< HEAD
         'numero', 'ticket', 'carrito', 'user_id', 'usuario_nombre', 'cliente_id', 'cliente_nombre',
+=======
+        'caja_id', 'numero', 'ticket', 'user_id', 'usuario_nombre', 'cliente_id', 'cliente_nombre',
+>>>>>>> c4e9c45bbc1233ef6e3992b63e77bec0b1532677
         'cliente_documento', 'tipo_consumo', 'subtotal', 'descuento', 'total',
         'tipo_pago', 'monto_efectivo', 'monto_qr', 'estado', 'estado_cocina',
         'cocina_actualizado_at', 'observacion', 'fecha',
