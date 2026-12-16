@@ -20,11 +20,11 @@ class Movimiento extends Model implements AuditableContract
     ];
 
     protected $fillable = [
-        'numero', 'user_id', 'usuario_nombre', 'tipo', 'concepto', 'categoria',
+        'numero', 'carrito', 'user_id', 'usuario_nombre', 'tipo', 'concepto', 'categoria',
         'monto', 'tipo_pago', 'monto_efectivo', 'monto_qr', 'estado', 'observacion', 'fecha',
     ];
 
-    protected $casts = ['monto' => 'decimal:2', 'monto_efectivo' => 'decimal:2', 'monto_qr' => 'decimal:2', 'fecha' => 'datetime'];
+    protected $casts = ['monto' => 'decimal:2', 'monto_efectivo' => 'decimal:2', 'monto_qr' => 'decimal:2', 'fecha' => 'datetime', 'carrito' => 'integer'];
 
     public function usuario()
     {

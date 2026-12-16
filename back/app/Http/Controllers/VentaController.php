@@ -7,6 +7,7 @@ use App\Models\Movimiento;
 use App\Models\Producto;
 use App\Models\User;
 use App\Models\Venta;
+use App\Support\Carrito;
 use App\Support\CocinaSocket;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -46,13 +47,14 @@ class VentaController extends Controller
             ...$mov,
             'neto' => round($total + $mov['ingresos'] - $mov['egresos'], 2),
             'caja_efectivo' => round($efectivo + $mov['ingresos_efectivo'] - $mov['egresos_efectivo'], 2),
-            'usuarios' => User::orderBy('name')->get(['id', 'name']),
+            'usuarios' => User::when(Carrito::asignado($request), fn ($q, $c) => $q->where('carrito', $c))->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function show(Request $request, Venta $venta)
     {
         $this->authorizeAction($request, ['Ver Ventas', 'Crear Ventas', 'Ver Cocina']);
+        Carrito::autorizar($request, $venta);
 
         return response()->json($venta->load('detalles'));
     }
@@ -63,12 +65,13 @@ class VentaController extends Controller
         $data = $request->validate([
             'cliente_id' => ['nullable', 'integer', Rule::exists('clientes', 'id')->whereNull('deleted_at')],
             'cliente_nombre' => ['nullable', 'string', 'max:255'],
-            'tipo_consumo' => ['nullable', 'in:MESA,LLEVAR'], // Se acepta por compatibilidad; todo se vende para llevar (cajitas).
+            'tipo_consumo' => ['nullable', 'in:MESA,LLEVAR'], // Para llevar (por defecto) o para comer en el local.
             'descuento' => ['nullable', 'numeric', 'min:0'],
             'tipo_pago' => ['required', 'in:EFECTIVO,QR,COMBINADO'],
             'monto_efectivo' => ['nullable', 'numeric', 'min:0'],
             'monto_qr' => ['nullable', 'numeric', 'min:0'],
             'observacion' => ['nullable', 'string', 'max:1000'],
+            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL], // Sólo cuenta para quien tiene todos los carritos.
             'detalles' => ['required', 'array', 'min:1'],
             'detalles.*.producto_id' => ['required', 'integer', 'exists:productos,id'],
             'detalles.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
@@ -108,17 +111,23 @@ class VentaController extends Controller
             }
             $esGenerico = ! $cliente || $cliente->id === Cliente::SIN_NOMBRE;
 
-            // Número de pedido del día: el cocinero y el cliente se guían por él.
-            $ticket = (int) Venta::whereDate('fecha', today())->lockForUpdate()->max('ticket') + 1;
+            // El vendedor de un carrito vende siempre en el suyo; quien tiene todos puede elegir uno.
+            $carrito = Carrito::asignado($request) ?? ($data['carrito'] ?? null);
+
+            // Número de pedido del día por carrito: el cocinero y el cliente se guían por él.
+            $ticket = (int) Venta::whereBetween('fecha', [now()->startOfDay(), now()->endOfDay()])
+                ->when($carrito, fn ($q) => $q->where('carrito', $carrito), fn ($q) => $q->whereNull('carrito'))
+                ->lockForUpdate()->max('ticket') + 1;
 
             $sale = Venta::create([
                 'ticket' => $ticket,
+                'carrito' => $carrito,
                 'user_id' => $request->user()->id,
                 'usuario_nombre' => $request->user()->name,
                 'cliente_id' => $cliente?->id,
                 'cliente_nombre' => $esGenerico ? ($nombreLibre ?: 'SIN NOMBRE') : $cliente->nombre,
                 'cliente_documento' => $esGenerico ? null : $cliente->documento,
-                'tipo_consumo' => 'LLEVAR',
+                'tipo_consumo' => $data['tipo_consumo'] ?? 'LLEVAR',
                 'subtotal' => $subtotal,
                 'descuento' => $discount,
                 'total' => $total,
@@ -168,11 +177,27 @@ class VentaController extends Controller
     public function cancel(Request $request, Venta $venta)
     {
         $this->authorizeAction($request, 'Anular Ventas');
+        Carrito::autorizar($request, $venta);
         abort_if($venta->estado === 'ANULADA', 422, 'La venta ya está anulada');
         $venta->update(['estado' => 'ANULADA', 'cocina_actualizado_at' => now()]);
         CocinaSocket::emit('ANULADO', $venta);
 
         return response()->json($venta->fresh());
+    }
+
+    /** Cambia sólo si el pedido es para llevar o para comer en el local; no toca montos ni detalle. */
+    public function updateConsumo(Request $request, Venta $venta)
+    {
+        $this->authorizeAction($request, ['Crear Ventas', 'Actualizar Pedidos']);
+        Carrito::autorizar($request, $venta);
+        $data = $request->validate(['tipo_consumo' => ['required', 'in:MESA,LLEVAR']]);
+        abort_if($venta->estado === 'ANULADA', 422, 'La venta está anulada');
+        if ($venta->tipo_consumo !== $data['tipo_consumo']) {
+            $venta->update(['tipo_consumo' => $data['tipo_consumo']]);
+            CocinaSocket::emit('CONSUMO', $venta);
+        }
+
+        return response()->json($venta->fresh('detalles'));
     }
 
     // ── Cocina ───────────────────────────────────────────────
@@ -185,7 +210,8 @@ class VentaController extends Controller
     {
         $this->authorizeAction($request, 'Ver Cocina');
         $base = fn () => Venta::with('detalles:id,venta_id,nombre,cantidad,observacion')
-            ->where('estado', 'COMPLETADA')->whereDate('fecha', today());
+            ->where('estado', 'COMPLETADA')->whereDate('fecha', today())
+            ->when(Carrito::filtro($request), fn ($q, $c) => $q->where('carrito', $c));
 
         return response()->json([
             'pedidos' => $base()->whereIn('estado_cocina', ['PENDIENTE', 'PREPARANDO', 'LISTO'])->orderBy('fecha')->get(),
@@ -197,6 +223,7 @@ class VentaController extends Controller
     public function updateCocina(Request $request, Venta $venta)
     {
         $this->authorizeAction($request, 'Actualizar Pedidos');
+        Carrito::autorizar($request, $venta);
         $data = $request->validate(['estado_cocina' => ['required', Rule::in(Venta::ESTADOS_COCINA)]]);
         abort_if($venta->estado === 'ANULADA', 422, 'El pedido fue anulado');
         $venta->update(['estado_cocina' => $data['estado_cocina'], 'cocina_actualizado_at' => now()]);
@@ -217,12 +244,15 @@ class VentaController extends Controller
         $this->authorizeAction($request, 'Ver Estadísticas');
         [$period, $from, $to, $granularity] = $this->dashboardRange((string) $request->query('periodo', 'hoy'), $request);
 
-        $sales = fn () => Venta::where('estado', 'COMPLETADA')->whereBetween('fecha', [$from, $to]);
+        $carrito = Carrito::filtro($request);
+        $sales = fn () => Venta::where('estado', 'COMPLETADA')->whereBetween('fecha', [$from, $to])
+            ->when($carrito, fn ($q, $c) => $q->where('carrito', $c));
         $details = fn () => DB::table('venta_detalles')
             ->join('ventas', 'ventas.id', '=', 'venta_detalles.venta_id')
             ->where('ventas.estado', 'COMPLETADA')
             ->whereBetween('ventas.fecha', [$from, $to])
-            ->whereNull('ventas.deleted_at')->whereNull('venta_detalles.deleted_at');
+            ->whereNull('ventas.deleted_at')->whereNull('venta_detalles.deleted_at')
+            ->when($carrito, fn ($q, $c) => $q->where('ventas.carrito', $c));
 
         $total = (float) $sales()->sum('total');
         $count = (int) $sales()->count();
@@ -346,7 +376,8 @@ class VentaController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = Venta::query();
+        // Un usuario de carrito sólo ve su carrito; quien tiene todos puede filtrar con ?carrito.
+        $query = Carrito::aplicar(Venta::query(), $request);
         if ($search = trim((string) $request->input('q'))) {
             $query->where(fn ($q) => $q->where('numero', 'like', "%{$search}%")
                 ->orWhere('usuario_nombre', 'like', "%{$search}%")

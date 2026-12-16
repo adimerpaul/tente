@@ -34,11 +34,15 @@
             <q-tab v-for="(c,i) in $store.carts" :key="i" :name="i" class="q-px-xs"><div class="text-caption text-weight-bold">Pedido {{i+1}}</div><div v-if="c.items.length" style="font-size:10px">Bs {{money($store.cartTotal(i))}}</div></q-tab>
           </q-tabs>
           <q-card-section class="q-pa-sm">
+            <q-btn-toggle v-model="cart.tipo_consumo" spread no-caps unelevated toggle-color="accent" color="grey-2" text-color="grey-9" class="q-mb-xs"
+              :options="[{label:'Para llevar',value:'LLEVAR',icon:'takeout_dining'},{label:'Para comer aquí',value:'MESA',icon:'restaurant'}]"/>
+            <div v-if="mio" class="q-mb-xs"><q-chip dense square color="accent" text-color="white" icon="storefront" :label="`Vendiendo en ${carritoLabel(mio)}`" class="q-ma-none"/></div>
+            <q-select v-else v-model="carrito" :options="carritoOptions('Sin carrito')" emit-value map-options dense outlined label="Carrito donde se vende" class="q-mb-xs" @update:model-value="guardarCarritoCaja"><template #prepend><q-icon name="storefront" size="20px"/></template></q-select>
             <q-select :model-value="cart.cliente_nombre" dense outlined use-input hide-selected fill-input clearable input-debounce="300" input-class="text-uppercase" label="Cliente (nombre para llamar el pedido)"
               :options="clientOptions" option-label="nombre" @filter="filterClients" @input-value="setClientName" @update:model-value="pickClient">
               <template #prepend><q-icon :name="cart.cliente?'how_to_reg':'person_add'" :color="cart.cliente?'positive':'grey-6'" size="20px"><q-tooltip>{{cart.cliente?'Cliente registrado':'Si no existe, se registra al cobrar'}}</q-tooltip></q-icon></template>
               <template #option="s"><q-item v-bind="s.itemProps"><q-item-section><q-item-label>{{s.opt.nombre}}</q-item-label><q-item-label v-if="s.opt.documento||s.opt.celular" caption>{{[s.opt.documento,s.opt.celular].filter(Boolean).join(' · ')}}</q-item-label></q-item-section></q-item></template>
-              <template #no-option="{inputValue}"><q-item v-if="inputValue"><q-item-section class="text-grey-7">Cliente nuevo: «{{inputValue.toUpperCase()}}» se registra al cobrar</q-item-section></q-item></template>
+              <template #no-option="{inputValue}"><q-item v-if="inputValue&&inputValue.trim().toUpperCase()!=='SIN NOMBRE'"><q-item-section class="text-grey-7">Cliente nuevo: «{{inputValue.toUpperCase()}}» se registra al cobrar</q-item-section></q-item></template>
             </q-select>
           </q-card-section>
           <q-separator/>
@@ -89,9 +93,12 @@
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { printKitchen, printSale } from '../../addons/ventaPrint'
 import { categoriaIcon } from '../../addons/categoriaIcon'
+import { carritoCaja, carritoLabel, carritoOptions, guardarCarritoCaja, miCarrito } from '../../addons/carrito'
 const { proxy } = getCurrentInstance()
 const products=ref([]),loading=ref(false),saving=ref(false),search=ref(''),category=ref('TODOS'),tipoPago=ref('EFECTIVO'),recibido=ref(null),efectivo=ref(null)
 const clientOptions=ref([])
+// Vendedor de un carrito: el backend lo fija. Quien tiene todos elige en qué carrito vende (se recuerda en el equipo).
+const mio=computed(()=>miCarrito(proxy.$store)),carrito=ref(carritoCaja())
 const money=v=>Number(v||0).toFixed(2),photo=f=>`${proxy.$imgBase}/images/${f}`
 const activeCart=computed({get:()=>proxy.$store.activeCart,set:v=>proxy.$store.setActiveCart(v)}),cart=computed(()=>proxy.$store.currentCart)
 const total=computed(()=>proxy.$store.cartTotal(proxy.$store.activeCart)),cambio=computed(()=>(Number(recibido.value)||0)-total.value)
@@ -115,10 +122,10 @@ async function checkout(){
   const cash=tipoPago.value==='COMBINADO'?Math.min(Number(efectivo.value)||0,total.value):null
   saving.value=true
   try{
-    const {data}=await proxy.$axios.post('/ventas',{cliente_id:cart.value.cliente?.id||null,cliente_nombre:cart.value.cliente?null:(cart.value.cliente_nombre||'').trim()||null,tipo_consumo:'LLEVAR',descuento:discount,observacion:cart.value.observacion,tipo_pago:tipoPago.value,monto_efectivo:cash,monto_qr:cash===null?null:Math.round((total.value-cash)*100)/100,detalles:cart.value.items.map(i=>({producto_id:i.producto_id,cantidad:i.cantidad,observacion:i.observacion||null}))})
+    const {data}=await proxy.$axios.post('/ventas',{cliente_id:cart.value.cliente?.id||null,cliente_nombre:cart.value.cliente?null:(cart.value.cliente_nombre||'').trim()||null,tipo_consumo:cart.value.tipo_consumo||'LLEVAR',carrito:mio.value||carrito.value,descuento:discount,observacion:cart.value.observacion,tipo_pago:tipoPago.value,monto_efectivo:cash,monto_qr:cash===null?null:Math.round((total.value-cash)*100)/100,detalles:cart.value.items.map(i=>({producto_id:i.producto_id,cantidad:i.cantidad,observacion:i.observacion||null}))})
     if(tipoPago.value==='EFECTIVO'&&recibido.value)data.recibido=Number(recibido.value)
     proxy.$store.resetCart();recibido.value=null;efectivo.value=null;tipoPago.value='EFECTIVO'
-    proxy.$alert.choose(`Pedido #${data.ticket} registrado`,`${data.numero} · Total Bs ${money(data.total)}${data.recibido?` · Cambio Bs ${money(data.recibido-data.total)}`:''}`,[{label:'Ticket del cliente',value:'cliente'},{label:'Comanda de cocina',value:'cocina'}],['cliente','cocina'],'Imprimir','No imprimir')
+    proxy.$alert.choose(`Pedido #${data.ticket}${data.carrito?` · ${carritoLabel(data.carrito)}`:''} registrado`,`${data.numero} · Total Bs ${money(data.total)}${data.recibido?` · Cambio Bs ${money(data.recibido-data.total)}`:''}`,[{label:'Ticket del cliente',value:'cliente'},{label:'Comanda de cocina',value:'cocina'}],['cliente','cocina'],'Imprimir','No imprimir')
       .onOk(sel=>{if(sel.includes('cliente'))printSale(data);if(sel.includes('cocina'))setTimeout(()=>printKitchen(data),sel.includes('cliente')?800:0)})
   }catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo registrar la venta')}finally{saving.value=false}
 }

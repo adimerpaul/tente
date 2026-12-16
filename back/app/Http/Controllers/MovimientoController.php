@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Movimiento;
+use App\Support\Carrito;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -56,6 +57,7 @@ class MovimientoController extends Controller
             'monto_efectivo' => ['nullable', 'numeric', 'min:0'],
             'monto_qr' => ['nullable', 'numeric', 'min:0'],
             'observacion' => ['nullable', 'string', 'max:1000'],
+            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL],
         ]);
         $categoria = mb_strtoupper(trim((string) ($data['categoria'] ?? '')));
         // Como en ventas: con pago mixto, efectivo + QR debe dar el monto.
@@ -69,6 +71,7 @@ class MovimientoController extends Controller
         abort_if(abs(($cash + $qr) - $monto) > 0.009, 422, 'Los montos de efectivo y QR deben sumar el monto');
 
         $movimiento = Movimiento::create([
+            'carrito' => Carrito::asignado($request) ?? ($data['carrito'] ?? null),
             'user_id' => $request->user()->id,
             'usuario_nombre' => $request->user()->name,
             'tipo' => $data['tipo'],
@@ -90,15 +93,17 @@ class MovimientoController extends Controller
     public function cancel(Request $request, Movimiento $movimiento)
     {
         $this->authorizeAction($request, 'Anular Movimientos');
+        Carrito::autorizar($request, $movimiento);
         abort_if($movimiento->estado === 'ANULADO', 422, 'El registro ya está anulado');
         $movimiento->update(['estado' => 'ANULADO']);
 
         return response()->json($movimiento->fresh());
     }
 
-    /** Filtro de fechas y usuario; lo comparten ventas-resumen y reportes. */
+    /** Filtro de fechas, usuario y carrito; lo comparten ventas-resumen y reportes. */
     public static function filtered($query, Request $request)
     {
+        Carrito::aplicar($query, $request);
         if ($from = $request->date('desde')) {
             $query->whereDate('fecha', '>=', $from);
         }

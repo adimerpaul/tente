@@ -6,6 +6,7 @@ use App\Exports\Comun\ContextoReporte;
 use App\Exports\VentasReporteExport;
 use App\Models\Configuracion;
 use App\Models\User;
+use App\Support\Carrito;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -62,6 +63,7 @@ class ReporteController extends Controller
             'desde' => ['nullable', 'date'],
             'hasta' => ['nullable', 'date'],
             'user_id' => ['nullable', 'integer'],
+            'carrito' => ['nullable', 'integer'],
         ]);
         $from = $request->filled('desde') ? Carbon::parse($request->input('desde'))->startOfDay() : now()->startOfDay();
         $to = $request->filled('hasta') ? Carbon::parse($request->input('hasta'))->endOfDay() : $from->copy()->endOfDay();
@@ -76,16 +78,16 @@ class ReporteController extends Controller
     {
         [$from, $to] = $this->rango($request);
 
-        return DB::table('ventas')->whereNull('deleted_at')->whereBetween('fecha', [$from, $to])
-            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('user_id', $id));
+        return Carrito::aplicar(DB::table('ventas')->whereNull('deleted_at')->whereBetween('fecha', [$from, $to])
+            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('user_id', $id)), $request);
     }
 
     private function movimientosQuery(Request $request)
     {
         [$from, $to] = $this->rango($request);
 
-        return DB::table('movimientos')->whereNull('deleted_at')->whereBetween('fecha', [$from, $to])
-            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('user_id', $id));
+        return Carrito::aplicar(DB::table('movimientos')->whereNull('deleted_at')->whereBetween('fecha', [$from, $to])
+            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('user_id', $id)), $request);
     }
 
     private function detallesQuery(Request $request)
@@ -95,7 +97,8 @@ class ReporteController extends Controller
         return DB::table('venta_detalles as d')->join('ventas as v', 'v.id', '=', 'd.venta_id')
             ->whereNull('v.deleted_at')->whereNull('d.deleted_at')->where('v.estado', 'COMPLETADA')
             ->whereBetween('v.fecha', [$from, $to])
-            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('v.user_id', $id));
+            ->when($request->integer('user_id'), fn ($q, $id) => $q->where('v.user_id', $id))
+            ->when(Carrito::filtro($request), fn ($q, $c) => $q->where('v.carrito', $c));
     }
 
     private function datos(Request $request): array
@@ -152,10 +155,14 @@ class ReporteController extends Controller
             'por_consumo' => $completadas()
                 ->selectRaw('tipo_consumo as nombre, COUNT(*) as cantidad, SUM(total) as total')
                 ->groupBy('tipo_consumo')->orderByDesc('total')->get(),
+            'por_carrito' => $completadas()
+                ->selectRaw('carrito, COUNT(*) as cantidad, SUM(total) as total, SUM(monto_efectivo) as efectivo, SUM(monto_qr) as qr')
+                ->groupBy('carrito')->orderBy('carrito')->get(),
             'por_cliente' => $completadas()->where('cliente_nombre', '!=', 'SIN NOMBRE')
                 ->selectRaw('cliente_nombre as nombre, MAX(cliente_documento) as documento, COUNT(*) as cantidad, SUM(total) as total')
                 ->groupBy('cliente_nombre')->orderByDesc('total')->limit(20)->get(),
-            'usuarios' => User::orderBy('name')->get(['id', 'name']),
+            'usuarios' => User::when(Carrito::asignado($request), fn ($q, $c) => $q->where('carrito', $c))->orderBy('name')->get(['id', 'name']),
+            'carrito' => Carrito::filtro($request),
         ];
     }
 
@@ -201,8 +208,9 @@ class ReporteController extends Controller
         return DB::table('venta_detalles as d')->join('ventas as v', 'v.id', '=', 'd.venta_id')
             ->whereNull('v.deleted_at')->whereNull('d.deleted_at')->whereBetween('v.fecha', [$from, $to])
             ->when($request->integer('user_id'), fn ($q, $id) => $q->where('v.user_id', $id))
+            ->when(Carrito::filtro($request), fn ($q, $c) => $q->where('v.carrito', $c))
             ->orderBy('v.fecha')->orderBy('d.id')
-            ->select('d.*', 'v.numero', 'v.ticket', 'v.fecha', 'v.estado', 'v.usuario_nombre', 'v.cliente_nombre')
+            ->select('d.*', 'v.numero', 'v.ticket', 'v.carrito', 'v.fecha', 'v.estado', 'v.usuario_nombre', 'v.cliente_nombre')
             ->get();
     }
 
@@ -213,6 +221,9 @@ class ReporteController extends Controller
         $filtros = [];
         if ($userId = $request->integer('user_id')) {
             $filtros['Usuario'] = User::find($userId)?->name ?? 'ID '.$userId;
+        }
+        if ($carrito = Carrito::filtro($request)) {
+            $filtros['Carrito'] = 'Carrito '.$carrito;
         }
 
         return new ContextoReporte(

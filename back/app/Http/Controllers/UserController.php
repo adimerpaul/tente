@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\Carrito;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -100,6 +101,7 @@ class UserController extends Controller
             'celular' => 'nullable|string|max:50',
             'ci' => 'nullable|string|max:50',
             'rol' => ['required', Rule::exists('roles', 'name')],
+            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL], // null = todos los carritos
         ]);
 
         $user = User::create([
@@ -108,6 +110,7 @@ class UserController extends Controller
             'email' => $request->email,
             'celular' => $request->celular,
             'ci' => $request->ci,
+            'carrito' => $request->carrito ?: null,
             'password' => bcrypt($request->password),
         ]);
         $user->syncRoles([$request->rol]);
@@ -127,9 +130,13 @@ class UserController extends Controller
             'celular' => 'nullable|string|max:50',
             'ci' => 'nullable|string|max:50',
             'rol' => ['sometimes', 'required', Rule::exists('roles', 'name')],
+            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL],
         ]);
 
         $data = $request->only(['name', 'email', 'celular', 'ci']);
+        if ($request->exists('carrito')) {
+            $data['carrito'] = $request->carrito ?: null;
+        }
         if (isset($data['name'])) {
             $data['name'] = mb_strtoupper($data['name']);
         }

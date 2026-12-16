@@ -12,7 +12,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:2px;vertical-align:top}.
 `
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const money = value => Number(value || 0).toFixed(2)
-const consumo = sale => sale.tipo_consumo === 'LLEVAR' ? 'PARA LLEVAR' : 'EN MESA'
+const consumo = sale => (sale.carrito ? `CARRITO ${sale.carrito} · ` : '') + (sale.tipo_consumo === 'LLEVAR' ? 'PARA LLEVAR' : 'PARA COMER AQUÍ')
 
 /** Ticket del cliente: con precios, pagos y número de pedido. */
 export function printSale (sale) {

@@ -49,6 +49,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard', [VentaController::class, 'dashboard']);
     Route::get('/ventas/{venta}', [VentaController::class, 'show']);
     Route::put('/ventas/{venta}/anular', [VentaController::class, 'cancel']);
+    Route::put('/ventas/{venta}/consumo', [VentaController::class, 'updateConsumo']);
 
     Route::get('/movimientos', [MovimientoController::class, 'index']);
     Route::get('/movimientos-catalogos', [MovimientoController::class, 'catalogos']);

@@ -81,6 +81,7 @@ export class Alert {
       ANULADO: { color: 'negative', icon: 'cancel' },
       PREPARANDO: { color: 'primary', icon: 'outdoor_grill' },
       LISTO: { color: 'positive', icon: 'room_service' },
+      CONSUMO: { color: 'accent', icon: 'swap_horiz' },
     }
     const s = styles[type] || { color: 'dark', icon: 'info' }
     Notify.create({

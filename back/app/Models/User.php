@@ -23,6 +23,7 @@ class User extends Authenticatable implements AuditableContract
         'ci',
         'password',
         'avatar',
+        'carrito',
     ];
 
     protected $hidden = [
@@ -32,4 +33,7 @@ class User extends Authenticatable implements AuditableContract
         'created_at',
         'updated_at',
     ];
+
+    /** Carrito asignado (1..10); null = todos los carritos. */
+    protected $casts = ['carrito' => 'integer'];
 }

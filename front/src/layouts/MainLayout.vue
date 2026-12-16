@@ -148,6 +148,7 @@
 import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
 import { clearSession } from '../addons/sesion'
 import { companyData } from '../addons/empresa'
+import { miCarrito } from '../addons/carrito'
 import { connectSocket, loadVoices, onCocina, saveVoiceSettings, speak, voiceSettings, voiceSupported } from '../addons/cocinaSocket'
 
 const { proxy } = getCurrentInstance()
@@ -156,7 +157,7 @@ const { proxy } = getCurrentInstance()
 const voz = ref(voiceSettings()), vozDialog = ref(false), voces = ref([]), todasLasVoces = ref(false), socketOk = ref(false)
 const voiceOptions = computed(() => [{ label: 'Automática (Google español)', value: '' }, ...voces.value.filter(v => todasLasVoces.value || v.lang?.toLowerCase().startsWith('es')).map(v => ({ label: `${v.name} (${v.lang})`, value: v.voiceURI }))])
 // Cocina oye todo lo que le toca preparar; la caja, cuándo está en preparación y listo para entregar.
-const avisosPara = () => proxy.$store.hasPermission('Ver Cocina') ? ['NUEVO', 'ANULADO', 'PREPARANDO', 'LISTO'] : proxy.$store.hasPermission('Crear Ventas') ? ['PREPARANDO', 'LISTO'] : []
+const avisosPara = () => proxy.$store.hasPermission('Ver Cocina') ? ['NUEVO', 'ANULADO', 'CONSUMO', 'PREPARANDO', 'LISTO'] : proxy.$store.hasPermission('Crear Ventas') ? ['PREPARANDO', 'LISTO'] : []
 function abrirVoz () { voz.value = voiceSettings(); loadVoices().then(v => { voces.value = v }); vozDialog.value = true }
 function probarVoz () { speak('Nuevo pedido número 12, Juan, para llevar: 2 salchipapa grande', { ...voz.value, force: true }) }
 function guardarVoz () { saveVoiceSettings(voz.value); proxy.$alert.success('Voz guardada') }
@@ -164,6 +165,9 @@ let offCocina = null, socket = null
 const socketEstado = () => { socketOk.value = !!socket?.connected }
 function avisoCocina (data) {
   if (!proxy.$store.isLogged || !avisosPara().includes(data?.tipo)) return
+  // Con carrito asignado sólo interesan los avisos de ese carrito.
+  const mio = miCarrito(proxy.$store)
+  if (mio && Number(data.carrito) !== mio) return
   proxy.$alert.kitchen(data.mensaje, data.usuario_nombre || '', data.tipo)
   // La voz sólo suena en la pantalla de cocina; en la caja y demás páginas el aviso es sólo visual.
   if (proxy.$route.path.startsWith('/cocina')) speak(data.mensaje)

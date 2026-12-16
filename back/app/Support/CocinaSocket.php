@@ -21,7 +21,7 @@ class CocinaSocket
 {
     public const EVENTO = 'tente-cocina';
 
-    /** @param string $tipo NUEVO | ANULADO | PENDIENTE | PREPARANDO | LISTO | ENTREGADO */
+    /** @param string $tipo NUEVO | ANULADO | CONSUMO | PENDIENTE | PREPARANDO | LISTO | ENTREGADO */
     public static function emit(string $tipo, Venta $venta): void
     {
         $url = rtrim((string) config('services.socket.url'), '/');
@@ -33,6 +33,7 @@ class CocinaSocket
             'tipo' => $tipo,
             'id' => $venta->id,
             'ticket' => $venta->ticket,
+            'carrito' => $venta->carrito,
             'numero' => $venta->numero,
             'cliente_nombre' => $venta->cliente_nombre,
             'tipo_consumo' => $venta->tipo_consumo,
@@ -54,16 +55,20 @@ class CocinaSocket
     /** Texto que se muestra y que se lee en voz alta. */
     public static function message(string $tipo, Venta $venta): string
     {
-        $pedido = 'Pedido número '.$venta->ticket;
+        // Con carrito el número va acompañado: cada carrito numera sus pedidos por separado.
+        $numero = $venta->ticket.($venta->carrito ? ' del carrito '.$venta->carrito : '');
+        $pedido = 'Pedido número '.$numero;
         $cliente = $venta->cliente_nombre && $venta->cliente_nombre !== 'SIN NOMBRE' ? ', '.$venta->cliente_nombre : '';
+        $consumo = $venta->tipo_consumo === 'MESA' ? 'para comer aquí' : 'para llevar';
 
         return match ($tipo) {
-            'NUEVO' => 'Nuevo pedido número '.$venta->ticket.$cliente.': '
+            'NUEVO' => 'Nuevo pedido número '.$numero.$cliente.', '.$consumo.': '
                 .$venta->detalles->map(fn ($d) => $d->cantidad.' '.$d->nombre.($d->observacion ? ' '.$d->observacion : ''))->implode(', '),
-            'ANULADO' => 'Atención, el pedido número '.$venta->ticket.$cliente.' fue anulado',
+            'ANULADO' => 'Atención, el pedido número '.$numero.$cliente.' fue anulado',
             'PREPARANDO' => $pedido.$cliente.' en preparación',
-            'LISTO' => $pedido.$cliente.' listo para entregar',
+            'LISTO' => $pedido.$cliente.' '.$consumo.', listo para entregar',
             'ENTREGADO' => $pedido.$cliente.' entregado',
+            'CONSUMO' => $pedido.$cliente.' ahora es '.$consumo,
             default => $pedido.$cliente.' volvió a pendientes',
         };
     }

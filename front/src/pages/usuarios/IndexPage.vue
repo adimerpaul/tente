@@ -9,6 +9,7 @@
         <template #top><q-input v-model="search" dense outlined debounce="200" placeholder="Buscar usuario" clearable style="width:290px"><template #prepend><q-icon name="search" size="18px"/></template></q-input></template>
         <template #body-cell-user="p"><q-td :props="p"><div class="row items-center no-wrap q-gutter-xs"><q-avatar size="32px" color="blue-1" text-color="primary"><img v-if="p.row.avatar" :src="avatarUrl(p.row.avatar)"/><q-icon v-else name="person"/></q-avatar><div><div class="text-weight-medium">{{p.row.name}}</div><div class="text-caption text-grey-7">@{{p.row.username}}</div></div></div></q-td></template>
         <template #body-cell-rol="p"><q-td :props="p"><q-chip dense square :color="roleColor(p.value)" text-color="white" :label="p.value||'SIN ROL'"/></q-td></template>
+        <template #body-cell-carrito="p"><q-td :props="p"><q-chip v-if="p.value" dense square color="accent" text-color="white" icon="storefront" :label="carritoLabel(p.value)"/><span v-else class="text-grey-7">Todos</span></q-td></template>
         <template #body-cell-permissions="p"><q-td :props="p"><q-badge v-if="p.row.permissions?.length" outline color="primary" :label="`+${p.row.permissions.length} permisos`"/><span v-else class="text-grey-5">—</span></q-td></template>
         <template #body-cell-actions="p"><q-td :props="p" class="text-left">
           <q-btn-dropdown dense flat color="primary" icon="more_vert" dropdown-icon="none">
@@ -57,6 +58,7 @@
                   <q-input v-model="form.celular" dense outlined label="Celular" class="col-12 col-sm-3"/>
                   <q-input v-if="!form.id" v-model="form.password" dense outlined type="password" label="Contraseña *" class="col-12 col-sm-4" :rules="[v=>v?.length>=6||'Mínimo 6 caracteres']" hide-bottom-space/>
                   <q-select v-model="form.rol" :options="roles.map(r=>r.name)" dense outlined label="Rol *" class="col-12 col-sm-4" :rules="[required]" hide-bottom-space><template #prepend><q-icon name="badge" size="18px"/></template></q-select>
+                  <q-select v-model="form.carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" class="col-12 col-sm-4" hint="Con un carrito sólo ve sus ventas y su cocina"><template #prepend><q-icon name="storefront" size="18px"/></template></q-select>
                 </div>
               </div>
             </div>
@@ -84,11 +86,12 @@
 
 <script setup>
 import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue'
+import { carritoLabel, carritoOptions } from '../../addons/carrito'
 const { proxy }=getCurrentInstance()
 const rows=ref([]),search=ref(''),loading=ref(false),saving=ref(false),dialog=ref(false),permissions=ref([]),selectedPermissions=ref([]),roles=ref([])
 const avatarFile=ref(null),avatarPreview=ref(''),dragging=ref(false),fileInput=ref(null)
-const empty=()=>({id:null,name:'',username:'',email:'',celular:'',ci:'',password:'123456',avatar:null,rol:'Vendedor'}),form=reactive(empty())
-const columns=[{name:'actions',label:'Acciones',align:'left'},{name:'user',label:'Usuario',field:'name',align:'left'},{name:'email',label:'Correo',field:'email',align:'left'},{name:'celular',label:'Celular',field:'celular',align:'left'},{name:'ci',label:'CI',field:'ci',align:'left'},{name:'rol',label:'Rol',field:'rol',align:'center'},{name:'permissions',label:'Extras',align:'center'}]
+const empty=()=>({id:null,name:'',username:'',email:'',celular:'',ci:'',password:'123456',avatar:null,rol:'Vendedor',carrito:null}),form=reactive(empty())
+const columns=[{name:'actions',label:'Acciones',align:'left'},{name:'user',label:'Usuario',field:'name',align:'left'},{name:'email',label:'Correo',field:'email',align:'left'},{name:'celular',label:'Celular',field:'celular',align:'left'},{name:'ci',label:'CI',field:'ci',align:'left'},{name:'rol',label:'Rol',field:'rol',align:'center'},{name:'carrito',label:'Carrito',field:'carrito',align:'center'},{name:'permissions',label:'Extras',align:'center'}]
 const can=p=>proxy.$store.hasPermission(p),required=v=>!!v||'Campo requerido'
 const avatarUrl=filename=>`${proxy.$imgBase}/images/${filename}`
 const filtered=computed(()=>{const q=(search.value||'').toLowerCase();return rows.value.filter(u=>[u.name,u.username,u.email,u.ci].some(v=>(v||'').toLowerCase().includes(q)))})
