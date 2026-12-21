@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Caja;
+use App\Models\Carrito as CarritoModel;
 use App\Models\Movimiento;
 use App\Support\Carrito;
 use Illuminate\Http\Request;
@@ -59,8 +60,13 @@ class MovimientoController extends Controller
             'monto_efectivo' => ['nullable', 'numeric', 'min:0'],
             'monto_qr' => ['nullable', 'numeric', 'min:0'],
             'observacion' => ['nullable', 'string', 'max:1000'],
-            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL],
+            'carrito' => ['nullable', 'integer', Rule::exists('carritos', 'id')->whereNull('deleted_at')], // null = del local, no de un carrito
         ]);
+        // Con un solo carrito asignado es siempre el suyo; con varios hay que decir cuál.
+        $asignados = Carrito::asignados($request);
+        $carritoId = $asignados && count($asignados) === 1 ? $asignados[0] : ($data['carrito'] ?? null);
+        abort_if($asignados && ! $carritoId, 422, 'Elija el carrito');
+        abort_unless(! $carritoId || Carrito::permitido($request, (int) $carritoId), 403, 'No tiene acceso a ese carrito');
         $categoria = mb_strtoupper(trim((string) ($data['categoria'] ?? '')));
         // Como en ventas: con pago mixto, efectivo + QR debe dar el monto.
         $monto = round((float) $data['monto'], 2);
@@ -75,7 +81,8 @@ class MovimientoController extends Controller
         // Con la caja abierta entra en su cierre; sin caja (un gasto de día) queda sólo en los reportes.
         $movimiento = DB::transaction(fn () => Movimiento::create([
             'caja_id' => Caja::actual(lock: true)?->id,
-            'carrito' => Carrito::asignado($request) ?? ($data['carrito'] ?? null),
+            'carrito' => $carritoId,
+            'carrito_nombre' => $carritoId ? CarritoModel::find($carritoId)?->nombre : null,
             'user_id' => $request->user()->id,
             'usuario_nombre' => $request->user()->name,
             'tipo' => $data['tipo'],

@@ -5,6 +5,7 @@
         <div class="col-grow"><div class="text-h6 text-weight-bold">Hola, {{ $store.user.name || $store.user.username }}</div><div class="text-caption hero-subtitle">{{data.periodo.titulo}}<span v-if="rangeLabel"> · {{rangeLabel}}</span></div></div>
         <q-btn-toggle v-model="period" :options="periodOptions" no-caps dense unelevated toggle-color="white" toggle-text-color="primary" color="transparent" text-color="white" class="period-toggle" @update:model-value="onPeriod"/>
         <div v-if="period==='rango'" class="row items-center no-wrap q-gutter-xs range-dates"><q-input v-model="from" type="date" dense outlined dark bg-color="transparent" label="Desde" @update:model-value="loadDashboard"/><q-input v-model="to" type="date" dense outlined dark bg-color="transparent" label="Hasta" @update:model-value="loadDashboard"/></div>
+        <q-select v-if="variosCarritos()" v-model="carrito" :options="carritoOptions()" emit-value map-options dense outlined dark options-dark label="Carrito" class="hero-carrito" @update:model-value="loadDashboard"/>
         <q-btn v-if="$store.hasPermission('Crear Ventas')" unelevated dense color="white" text-color="primary" icon="point_of_sale" label="Nueva venta" no-caps class="q-px-sm" to="/ventas/nueva"/>
       </div>
 
@@ -49,8 +50,8 @@
         <img :src="company.logo_url||'/logo-tente.png'" class="brand-logo" alt="Tenté"/>
         <div class="text-h6 text-weight-bold">Hola, {{ $store.user.name || $store.user.username }}</div>
         <div class="text-body2 text-grey-7 q-mt-xs">{{company.direccion||company.eslogan||'Sabor y Sazón'}}</div>
+        <CarritoElegir v-if="$store.hasPermission('Crear Ventas')" :items="carritosVenta()" class="q-mt-md"/>
         <div class="row justify-center q-gutter-sm q-mt-md">
-          <q-btn v-if="$store.hasPermission('Crear Ventas')" unelevated color="primary" icon="point_of_sale" label="Nueva venta" no-caps size="lg" to="/ventas/nueva"/>
           <q-btn v-if="$store.hasPermission('Ver Cocina')" unelevated color="secondary" icon="soup_kitchen" label="Cocina" no-caps size="lg" to="/cocina"/>
         </div>
       </div>
@@ -61,6 +62,8 @@
 <script setup>
 import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue'
 import VueApexCharts from 'vue3-apexcharts'
+import { carritoOptions, carritosVenta, variosCarritos } from '../addons/carrito'
+import CarritoElegir from '../components/CarritoElegir.vue'
 const apexchart=VueApexCharts
 const {proxy}=getCurrentInstance()
 const data=reactive({periodo:{clave:'hoy',titulo:'Hoy',desde:null,hasta:null,granularidad:'dia'},indicadores:{ventas:0,productos:0,cantidad_ventas:0,ticket_promedio:0},diario:[],usuarios:[],pagos:[],productos_top:[],categorias_top:[]})
@@ -69,7 +72,7 @@ const company=ref(JSON.parse(localStorage.getItem('empresaTente')||'{}'))
 // El panel arranca en el día de hoy; el backend recorta al periodo elegido todos los indicadores, no sólo la serie.
 // "Rango" deja elegir las fechas a mano; el backend recibe periodo=rango&desde=&hasta= y decide la granularidad.
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-const period=ref('hoy'),loading=ref(false),from=ref(today()),to=ref(today())
+const carrito=ref(null),period=ref('hoy'),loading=ref(false),from=ref(today()),to=ref(today())
 const periodOptions=[{label:'Hoy',value:'hoy'},{label:'Ayer',value:'ayer'},{label:'Semana',value:'semana'},{label:'Mes',value:'mes'},{label:'Año',value:'anio'},{label:'Rango',value:'rango'}]
 // El ranking se mira por producto o por categoría.
 const topMode=ref('productos'),topOptions=[{label:'Productos',value:'productos'},{label:'Categorías',value:'categorias'}]
@@ -114,7 +117,7 @@ function onPeriod(){if(period.value!=='rango')return loadDashboard();if(from.val
 function loadDashboard(){
   loading.value=true
   const params=period.value==='rango'?{periodo:'rango',desde:from.value,hasta:to.value}:{periodo:period.value}
-  return proxy.$axios.get('/dashboard',{params})
+  return proxy.$axios.get('/dashboard',{params:{...params,carrito:carrito.value}})
     .then(r=>Object.assign(data,r.data))
     .catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo cargar el panel'))
     .finally(()=>{loading.value=false})
@@ -128,12 +131,13 @@ onMounted(()=>{if(canSeeStats.value)return loadDashboard()
 .dashboard{background:linear-gradient(180deg,#fff4f3 0,#faf8f8 260px)}
 .hero{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;border-radius:12px;color:#fff;background:linear-gradient(120deg,#9f2321,#e9682f 60%,#f6a204);box-shadow:0 6px 18px rgba(183,28,28,.20)}.hero-subtitle{color:rgba(255,255,255,.82)}
 .period-toggle{border:1px solid rgba(255,255,255,.45);border-radius:8px;font-size:11px}
+.hero-carrito{width:170px}.hero-carrito :deep(.q-field__control){background:rgba(255,255,255,.14)}
 .range-dates :deep(.q-field){width:140px;font-size:11px}.range-dates :deep(.q-field__control){height:32px;background:rgba(255,255,255,.14)}
 .kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.kpi-card,.chart-card{border-radius:10px;background:rgba(255,255,255,.96)}
 .kpi-icon{color:#fff}.kpi-primary{background:linear-gradient(135deg,#e9682f,#f6a204)}.kpi-positive{background:linear-gradient(135deg,#1b8f4d,#4caf50)}.kpi-deep-orange{background:linear-gradient(135deg,#9f2321,#f6a204)}.kpi-purple{background:linear-gradient(135deg,#6a1b9a,#ab47bc)}
 .kpi-label{font-size:10px;line-height:13px}.kpi-value{font-size:17px;font-weight:700;line-height:20px}.kpi-caption{font-size:9.5px;line-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card-title{font-size:12.5px;font-weight:700;line-height:16px}.card-sub{font-size:10px;line-height:13px;color:#8a98a5}
-.brand-screen{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 100px)}.brand-card{text-align:center;padding:38px 34px;border-radius:16px;background:rgba(255,255,255,.96);border:1px solid #f6d3bd;box-shadow:0 8px 26px rgba(159,35,33,.12);max-width:460px}.brand-logo{width:240px;max-height:160px;object-fit:contain;margin-bottom:14px}
+.brand-screen{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 100px)}.brand-card{text-align:center;padding:38px 34px;border-radius:16px;background:rgba(255,255,255,.96);border:1px solid #f6d3bd;box-shadow:0 8px 26px rgba(159,35,33,.12);max-width:560px}.brand-logo{width:240px;max-height:160px;object-fit:contain;margin-bottom:14px}
 .top-toggle{border:1px solid #e0e0e0;border-radius:8px;font-size:10px}
 .top-list{max-height:252px;overflow:auto}.top-thumb{min-width:40px;padding-right:6px}.top-meta{font-size:10px;line-height:13px}
 .rank{position:absolute;margin-left:-6px;margin-top:-6px;width:16px;height:16px;border-radius:50%;background:#e9682f;color:white;font-size:9px;display:flex;align-items:center;justify-content:center;z-index:1}

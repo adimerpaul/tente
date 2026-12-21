@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Support\Carrito;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -56,6 +55,7 @@ class UserController extends Controller
     {
         return array_merge($user->toArray(), [
             'rol' => $user->getRoleNames()->first(),
+            'carritos' => $user->carritosAsignados(),
             'permissions' => $user->getAllPermissions()->map(fn ($p) => ['id' => $p->id, 'name' => $p->name])->values(),
         ]);
     }
@@ -85,8 +85,8 @@ class UserController extends Controller
     {
         $this->requirePermission($request, 'Ver Usuarios');
 
-        return User::with(['roles:id,name', 'permissions:id,name'])->orderBy('name')->get()
-            ->map(fn (User $user) => array_merge($user->toArray(), ['rol' => $user->roles->first()?->name]));
+        return User::with(['roles:id,name', 'permissions:id,name', 'carritos'])->orderBy('name')->get()
+            ->map(fn (User $user) => array_merge($user->toArray(), ['rol' => $user->roles->first()?->name, 'carritos' => $user->carritosAsignados()]));
     }
 
     public function store(Request $request)
@@ -101,7 +101,8 @@ class UserController extends Controller
             'celular' => 'nullable|string|max:50',
             'ci' => 'nullable|string|max:50',
             'rol' => ['required', Rule::exists('roles', 'name')],
-            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL], // null = todos los carritos
+            'carritos' => ['sometimes', 'array'], // vacío = todos los carritos
+            'carritos.*' => ['integer', Rule::exists('carritos', 'id')->whereNull('deleted_at')],
         ]);
 
         $user = User::create([
@@ -110,10 +111,10 @@ class UserController extends Controller
             'email' => $request->email,
             'celular' => $request->celular,
             'ci' => $request->ci,
-            'carrito' => $request->carrito ?: null,
             'password' => bcrypt($request->password),
         ]);
         $user->syncRoles([$request->rol]);
+        $user->carritos()->sync($request->input('carritos', []));
 
         return response()->json($this->sessionPayload($user), 201);
     }
@@ -130,13 +131,11 @@ class UserController extends Controller
             'celular' => 'nullable|string|max:50',
             'ci' => 'nullable|string|max:50',
             'rol' => ['sometimes', 'required', Rule::exists('roles', 'name')],
-            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL],
+            'carritos' => ['sometimes', 'array'], // vacío = todos los carritos
+            'carritos.*' => ['integer', Rule::exists('carritos', 'id')->whereNull('deleted_at')],
         ]);
 
         $data = $request->only(['name', 'email', 'celular', 'ci']);
-        if ($request->exists('carrito')) {
-            $data['carrito'] = $request->carrito ?: null;
-        }
         if (isset($data['name'])) {
             $data['name'] = mb_strtoupper($data['name']);
         }
@@ -147,6 +146,9 @@ class UserController extends Controller
             abort_if($user->id === $request->user()->id && $user->hasRole('Administrador') && $request->rol !== 'Administrador', 422,
                 'No puede quitarse a sí mismo el rol de Administrador');
             $user->syncRoles([$request->rol]);
+        }
+        if ($request->has('carritos')) {
+            $user->carritos()->sync($request->input('carritos'));
         }
 
         return response()->json($this->sessionPayload($user->fresh()));

@@ -35,6 +35,9 @@ table{width:100%;border-collapse:collapse}th{background:#9f2321;color:#fff;paddi
 @empty<tr><td colspan="5">Sin ventas en el periodo</td></tr>@endforelse</tbody></table>
 
 <table class="cols"><tr><td class="col">
+<h3>Por carrito</h3>
+<table><thead><tr><th>Carrito</th><th class="right">Ventas</th><th class="right">Total</th></tr></thead><tbody>
+@foreach($datos['por_carrito'] as $c)<tr><td>{{ $c->nombre }}</td><td class="right">{{ $c->cantidad }}</td><td class="right">Bs {{ number_format($c->total, 2) }}</td></tr>@endforeach</tbody></table>
 <h3>Por usuario</h3>
 <table><thead><tr><th>Usuario</th><th class="right">Ventas</th><th class="right">Total</th></tr></thead><tbody>
 @foreach($datos['por_usuario'] as $u)<tr><td>{{ $u->nombre }}</td><td class="right">{{ $u->cantidad }}</td><td class="right">Bs {{ number_format($u->total, 2) }}</td></tr>@endforeach</tbody></table>

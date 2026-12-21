@@ -3,10 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Caja;
+use App\Models\Carrito as CarritoModel;
 use App\Models\Cliente;
 use App\Models\Movimiento;
 use App\Models\Producto;
-use App\Models\User;
 use App\Models\Venta;
 use App\Support\Carrito;
 use App\Support\CocinaSocket;
@@ -51,7 +51,7 @@ class VentaController extends Controller
             ...$mov,
             'neto' => round($total + $mov['ingresos'] - $mov['egresos'], 2),
             'caja_efectivo' => round($apertura + $efectivo + $mov['ingresos_efectivo'] - $mov['egresos_efectivo'], 2),
-            'usuarios' => User::when(Carrito::asignado($request), fn ($q, $c) => $q->where('carrito', $c))->orderBy('name')->get(['id', 'name']),
+            'usuarios' => Carrito::usuarios($request),
         ]);
     }
 
@@ -75,7 +75,7 @@ class VentaController extends Controller
             'monto_efectivo' => ['nullable', 'numeric', 'min:0'],
             'monto_qr' => ['nullable', 'numeric', 'min:0'],
             'observacion' => ['nullable', 'string', 'max:1000'],
-            'carrito' => ['nullable', 'integer', 'min:1', 'max:'.Carrito::TOTAL], // Sólo cuenta para quien tiene todos los carritos.
+            'carrito' => ['nullable', 'integer'], // Carrito que se ve en la pantalla: debe ser el de los platos.
             'detalles' => ['required', 'array', 'min:1'],
             'detalles.*.producto_id' => ['required', 'integer', 'exists:productos,id'],
             'detalles.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
@@ -87,8 +87,12 @@ class VentaController extends Controller
             abort_unless($caja, 422, 'No tienes tu caja abierta. Abre la caja para poder vender');
             $items = [];
             $subtotal = 0;
+            $carritoId = null;
             foreach ($data['detalles'] as $detail) {
                 $product = Producto::findOrFail($detail['producto_id']);
+                // La venta es del carrito de sus platos: no se mezclan negocios en un mismo pedido.
+                abort_if($carritoId !== null && $product->carrito !== $carritoId, 422, 'No se pueden vender platos de carritos distintos en un mismo pedido');
+                $carritoId = $product->carrito;
                 abort_unless($product->disponible, 422, "{$product->nombre} no está disponible");
                 $quantity = (int) $detail['cantidad'];
                 // El precio siempre es el del menú: no se envía desde la pantalla.
@@ -96,6 +100,11 @@ class VentaController extends Controller
                 $subtotal += $lineSubtotal;
                 $items[] = [$product, $quantity, $lineSubtotal, $detail['observacion'] ?? null];
             }
+
+            abort_unless(Carrito::permitido($request, $carritoId), 403, 'No puede vender en este carrito');
+            $carrito = CarritoModel::findOrFail($carritoId);
+            abort_unless($carrito->activo, 422, "{$carrito->nombre} está desactivado");
+            abort_if(! empty($data['carrito']) && (int) $data['carrito'] !== $carrito->id, 422, "Los platos son de {$carrito->nombre}, no del carrito en el que está vendiendo");
 
             $discount = round((float) ($data['descuento'] ?? 0), 2);
             abort_if($discount > $subtotal, 422, 'El descuento no puede superar el subtotal');
@@ -117,18 +126,15 @@ class VentaController extends Controller
             }
             $esGenerico = ! $cliente || $cliente->id === Cliente::SIN_NOMBRE;
 
-            // El vendedor de un carrito vende siempre en el suyo; quien tiene todos puede elegir uno.
-            $carrito = Carrito::asignado($request) ?? ($data['carrito'] ?? null);
-
             // Número de pedido del turno por carrito: el cocinero y el cliente se guían por él. No se reinicia a medianoche.
-            $ticket = (int) Venta::where('caja_id', $caja->id)
-                ->when($carrito, fn ($q) => $q->where('carrito', $carrito), fn ($q) => $q->whereNull('carrito'))
+            $ticket = (int) Venta::where('caja_id', $caja->id)->where('carrito', $carrito->id)
                 ->lockForUpdate()->max('ticket') + 1;
 
             $sale = Venta::create([
                 'caja_id' => $caja->id,
                 'ticket' => $ticket,
-                'carrito' => $carrito,
+                'carrito' => $carrito->id,
+                'carrito_nombre' => $carrito->nombre,
                 'user_id' => $request->user()->id,
                 'usuario_nombre' => $request->user()->name,
                 'cliente_id' => $cliente?->id,
@@ -221,7 +227,7 @@ class VentaController extends Controller
         $base = fn () => Venta::with('detalles:id,venta_id,nombre,cantidad,observacion')
             ->where('estado', 'COMPLETADA')
             ->where(fn ($q) => $q->whereDate('fecha', today())->when($cajaId, fn ($q) => $q->orWhere('caja_id', $cajaId)))
-            ->when(Carrito::filtro($request), fn ($q, $c) => $q->where('carrito', $c));
+            ->when(Carrito::filtro($request), fn ($q, $ids) => $q->whereIn('carrito', $ids));
 
         return response()->json([
             'pedidos' => $base()->whereIn('estado_cocina', ['PENDIENTE', 'PREPARANDO', 'LISTO'])->orderBy('fecha')->get(),
@@ -256,13 +262,13 @@ class VentaController extends Controller
 
         $carrito = Carrito::filtro($request);
         $sales = fn () => Venta::where('estado', 'COMPLETADA')->whereBetween('fecha', [$from, $to])
-            ->when($carrito, fn ($q, $c) => $q->where('carrito', $c));
+            ->when($carrito, fn ($q, $ids) => $q->whereIn('carrito', $ids));
         $details = fn () => DB::table('venta_detalles')
             ->join('ventas', 'ventas.id', '=', 'venta_detalles.venta_id')
             ->where('ventas.estado', 'COMPLETADA')
             ->whereBetween('ventas.fecha', [$from, $to])
             ->whereNull('ventas.deleted_at')->whereNull('venta_detalles.deleted_at')
-            ->when($carrito, fn ($q, $c) => $q->where('ventas.carrito', $c));
+            ->when($carrito, fn ($q, $ids) => $q->whereIn('ventas.carrito', $ids));
 
         $total = (float) $sales()->sum('total');
         $count = (int) $sales()->count();
@@ -386,7 +392,7 @@ class VentaController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        // Un usuario de carrito sólo ve su carrito; quien tiene todos puede filtrar con ?carrito.
+        // Un usuario de carrito sólo ve los suyos; quien tiene varios puede filtrar con ?carrito.
         $query = Carrito::aplicar(Venta::query(), $request);
         if ($search = trim((string) $request->input('q'))) {
             $query->where(fn ($q) => $q->where('numero', 'like', "%{$search}%")

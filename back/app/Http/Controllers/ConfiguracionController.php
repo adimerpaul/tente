@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Configuracion;
+use App\Support\Logo;
 use Illuminate\Http\Request;
 
 class ConfiguracionController extends Controller
@@ -33,28 +34,9 @@ class ConfiguracionController extends Controller
         abort_unless($request->user()?->hasPermissionTo('Gestionar Configuración'), 403);
         $request->validate(['logo' => ['required', 'image', 'max:8192']]);
         $config = Configuracion::firstOrCreate([], ['nombre_empresa' => 'Tenté']);
-        // El logo de fábrica (logo_tente.webp) está versionado: no se borra.
-        if ($config->logo && $config->logo !== 'empresa/logo_tente.webp' && is_file(public_path('images/'.$config->logo))) {
-            unlink(public_path('images/'.$config->logo));
-        }
-        $image = imagecreatefromstring(file_get_contents($request->file('logo')->getPathname()));
-        abort_unless($image, 422, 'No se pudo procesar el logotipo');
-        $width = imagesx($image);
-        $height = imagesy($image);
-        $scale = min(1, 800 / max($width, $height));
-        $output = imagecreatetruecolor((int) ($width * $scale), (int) ($height * $scale));
-        imagealphablending($output, false);
-        imagesavealpha($output, true);
-        imagecopyresampled($output, $image, 0, 0, 0, 0, imagesx($output), imagesy($output), $width, $height);
-        $directory = public_path('images/empresa');
-        if (! is_dir($directory)) {
-            mkdir($directory, 0755, true);
-        }
-        $filename = 'empresa/logo_'.time().'.webp';
-        imagewebp($output, public_path('images/'.$filename), 88);
-        imagedestroy($image);
-        imagedestroy($output);
-        $config->update(['logo' => $filename]);
+        $anterior = $config->logo;
+        $config->update(['logo' => Logo::guardar($request->file('logo'), 'logo')]);
+        Logo::borrar($anterior);
 
         return response()->json($config->fresh());
     }

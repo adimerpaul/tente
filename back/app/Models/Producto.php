@@ -12,7 +12,7 @@ class Producto extends Model implements AuditableContract
     use Auditable, SoftDeletes;
 
     protected $fillable = [
-        'codigo', 'nombre', 'categoria', 'descripcion', 'unidad',
+        'carrito', 'codigo', 'nombre', 'categoria', 'descripcion', 'unidad',
         'precio_venta', 'foto', 'disponible', 'orden',
     ];
 
@@ -20,5 +20,6 @@ class Producto extends Model implements AuditableContract
         'precio_venta' => 'decimal:2',
         'disponible' => 'boolean',
         'orden' => 'integer',
+        'carrito' => 'integer',
     ];
 }

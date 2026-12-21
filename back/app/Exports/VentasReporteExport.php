@@ -10,8 +10,8 @@ use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
- * Reporte del periodo en ocho hojas: resumen (cierre de caja), documentos de venta, detalle
- * línea por línea, ingresos y gastos, por producto, por usuario (quién vendió), por día y por hora.
+ * Reporte del periodo en nueve hojas: resumen (cierre de caja), documentos de venta, detalle
+ * línea por línea, ingresos y gastos, por producto, por carrito, por usuario (quién vendió), por día y por hora.
  * Ventas, detalle y movimientos incluyen lo anulado, pero sus totales sólo suman lo vigente.
  */
 class VentasReporteExport implements WithMultipleSheets
@@ -61,39 +61,45 @@ class VentasReporteExport implements WithMultipleSheets
                 ['titulo' => 'Fecha y hora', 'ancho' => 17, 'formato' => 'fechahora'],
                 $texto('Vendedor', 22), $texto('Cliente', 24), $texto('Consumo', 10), $texto('Pago', 12),
                 $moneda('Subtotal', 12), $moneda('Descuento', 12), $moneda('Total'), $moneda('Efectivo', 12), $moneda('QR', 12),
-                $texto('Estado', 13), $texto('Observación', 28),
+                $texto('Estado', 13), $texto('Observación', 28), $texto('Carrito', 16),
             ], $this->ventas->values()->map(fn ($v, $i) => [
                 $i + 1, $v->numero, (int) $v->ticket, $this->fecha($v->fecha), $v->usuario_nombre, $v->cliente_nombre,
                 $v->tipo_consumo === 'LLEVAR' ? 'LLEVAR' : 'MESA', $v->tipo_pago,
                 (float) $v->subtotal, (float) $v->descuento, (float) $v->total, (float) $v->monto_efectivo, (float) $v->monto_qr,
-                $v->estado, $v->observacion,
+                $v->estado, $v->observacion, $v->carrito_nombre,
             ])->all(), 13),
 
             new HojaTabla($this->contexto, 'Detalle', 'DETALLE DE PRODUCTOS VENDIDOS', [
                 $texto('Nº venta', 13), ['titulo' => 'Fecha y hora', 'ancho' => 17, 'formato' => 'fechahora'],
                 $texto('Vendedor', 20), $texto('Cliente', 22), $texto('Código', 10), $texto('Producto', 26), $texto('Categoría', 16),
                 $entero('Cantidad', 10), $moneda('Precio', 11), $moneda('Subtotal', 12), $moneda('Descuento', 12), $moneda('Total', 12),
-                $texto('Nota', 22), $texto('Estado', 13),
+                $texto('Nota', 22), $texto('Estado', 13), $texto('Carrito', 16),
             ], $this->detalles->map(fn ($d) => [
                 $d->numero, $this->fecha($d->fecha), $d->usuario_nombre, $d->cliente_nombre, $d->codigo, $d->nombre, $d->categoria,
                 (int) $d->cantidad, (float) $d->precio_venta, (float) $d->subtotal, (float) $d->descuento, (float) $d->total,
-                $d->observacion, $d->estado,
+                $d->observacion, $d->estado, $d->carrito_nombre,
             ])->all(), 13),
 
             new HojaTabla($this->contexto, 'Ingresos y gastos', 'INGRESOS Y GASTOS (EGRESOS) DE CAJA', [
                 $entero('#', 5, false), $texto('Número', 13), ['titulo' => 'Fecha y hora', 'ancho' => 17, 'formato' => 'fechahora'],
                 $texto('Registró', 22), $texto('Tipo', 10), $texto('Concepto', 30), $texto('Categoría', 18), $texto('Pago', 11),
                 ['titulo' => 'Efectivo', 'ancho' => 12, 'formato' => 'moneda'], ['titulo' => 'QR', 'ancho' => 12, 'formato' => 'moneda'],
-                $moneda('Ingreso'), $moneda('Egreso'), $texto('Estado', 13), $texto('Observación', 28),
+                $moneda('Ingreso'), $moneda('Egreso'), $texto('Estado', 13), $texto('Observación', 28), $texto('Carrito', 16),
             ], $this->movimientos->values()->map(fn ($g, $i) => [
                 $i + 1, $g->numero, $this->fecha($g->fecha), $g->usuario_nombre, $g->tipo, $g->concepto, $g->categoria, $g->tipo_pago, (float) $g->monto_efectivo, (float) $g->monto_qr,
-                $g->tipo === 'INGRESO' ? (float) $g->monto : 0.0, $g->tipo === 'EGRESO' ? (float) $g->monto : 0.0, $g->estado, $g->observacion,
+                $g->tipo === 'INGRESO' ? (float) $g->monto : 0.0, $g->tipo === 'EGRESO' ? (float) $g->monto : 0.0, $g->estado, $g->observacion, $g->carrito_nombre,
             ])->all(), 12, 'REGISTRADO'),
 
             new HojaTabla($this->contexto, 'Por producto', 'VENTAS POR PRODUCTO', [
                 $entero('#', 5, false), $texto('Producto', 30), $texto('Categoría', 18), $entero('Nº ventas', 11), $entero('Cantidad', 11), $moneda('Total vendido', 15),
             ], collect($this->datos['por_producto'])->values()->map(fn ($p, $i) => [
                 $i + 1, $p->nombre, $p->categoria, (int) $p->ventas, (int) $p->cantidad, (float) $p->total,
+            ])->all()),
+
+            new HojaTabla($this->contexto, 'Por carrito', 'VENTAS POR CARRITO', [
+                $texto('Carrito', 28), $entero('Ventas'), $moneda('Efectivo'), $moneda('QR'), $moneda('Total'),
+            ], collect($this->datos['por_carrito'])->map(fn ($c) => [
+                $c->nombre, (int) $c->cantidad, (float) $c->efectivo, (float) $c->qr, (float) $c->total,
             ])->all()),
 
             new HojaTabla($this->contexto, 'Por usuario', 'VENTAS POR USUARIO', [

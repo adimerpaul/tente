@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\CajaController;
+use App\Http\Controllers\CarritoController;
 use App\Http\Controllers\ClienteController;
 use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\MovimientoController;
@@ -30,6 +31,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/roles', [UserController::class, 'storeRole']);
     Route::put('/roles/{role}', [UserController::class, 'updateRole']);
     Route::delete('/roles/{role}', [UserController::class, 'destroyRole']);
+
+    Route::get('/carritos', [CarritoController::class, 'index']);
+    Route::post('/carritos', [CarritoController::class, 'store']);
+    Route::put('/carritos/{carrito}', [CarritoController::class, 'update']);
+    Route::post('/carritos/{carrito}/logo', [CarritoController::class, 'uploadLogo']);
+    Route::delete('/carritos/{carrito}', [CarritoController::class, 'destroy']);
 
     Route::get('/clientes', [ClienteController::class, 'index']);
     Route::post('/clientes', [ClienteController::class, 'store']);

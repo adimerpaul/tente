@@ -10,7 +10,7 @@
       <q-card-section class="row q-col-gutter-sm q-pa-sm items-center">
         <q-input v-model="from" dense outlined type="date" label="Desde" class="col-6 col-md-2" @update:model-value="quick=null;load()"/>
         <q-input v-model="to" dense outlined type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="quick=null;load()"/>
-        <q-select v-if="!mio" v-model="carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" class="col-6 col-md-2" @update:model-value="load"/>
+        <q-select v-if="varios" v-model="carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" class="col-6 col-md-2" @update:model-value="load"/>
         <q-select v-model="user" :options="data.usuarios" option-label="name" dense outlined clearable label="Vendedor" class="col-6 col-md-3" @update:model-value="load"/>
         <q-space/>
         <div class="col-auto"><q-btn dense unelevated color="positive" icon="table_view" label="Excel" no-caps class="q-mr-xs" :loading="downloading==='excel'" @click="download('excel')"/><q-btn dense unelevated color="secondary" icon="picture_as_pdf" label="PDF" no-caps :loading="downloading==='pdf'" @click="download('pdf')"/></div>
@@ -32,7 +32,7 @@
       </div>
       <div class="col-12 col-lg-5">
         <q-card flat bordered class="q-mb-sm"><q-card-section class="q-py-xs q-px-sm card-title">Por categoría</q-card-section><q-separator/><q-table dense flat :rows="data.por_categoria" :columns="simpleColumns('Categoría')" row-key="nombre" :rows-per-page-options="[0]" hide-pagination/></q-card>
-        <q-card v-if="!mio&&!carrito" flat bordered class="q-mb-sm"><q-card-section class="q-py-xs q-px-sm card-title">Por carrito</q-card-section><q-separator/><q-table dense flat :rows="data.por_carrito" :columns="carritoColumns" :row-key="r=>r.carrito??0" :rows-per-page-options="[0]" hide-pagination no-data-label="Sin ventas en el periodo"/></q-card>
+        <q-card v-if="varios&&!carrito" flat bordered class="q-mb-sm"><q-card-section class="q-py-xs q-px-sm card-title">Por carrito</q-card-section><q-separator/><q-table dense flat :rows="data.por_carrito" :columns="carritoColumns" :row-key="r=>r.carrito??0" :rows-per-page-options="[0]" hide-pagination no-data-label="Sin ventas en el periodo"><template #body-cell-carrito="p"><q-td :props="p"><CarritoChip :id="p.row.carrito" :nombre="p.row.nombre"/></q-td></template></q-table></q-card>
         <q-card flat bordered class="q-mb-sm"><q-card-section class="q-py-xs q-px-sm card-title">Por vendedor</q-card-section><q-separator/><q-table dense flat :rows="data.por_usuario" :columns="userColumns" row-key="nombre" :rows-per-page-options="[0]" hide-pagination/></q-card>
         <div class="row q-col-gutter-sm">
           <div class="col-6"><q-card flat bordered><q-card-section class="q-py-xs q-px-sm card-title">Forma de pago</q-card-section><q-separator/><q-table dense flat :rows="data.por_pago" :columns="simpleColumns('Pago')" row-key="nombre" :rows-per-page-options="[0]" hide-pagination/></q-card></div>
@@ -54,9 +54,10 @@
 
 <script setup>
 import { computed, getCurrentInstance, reactive, ref } from 'vue'
-import { carritoLabel, carritoOptions, miCarrito } from '../../addons/carrito'
+import { carritoLabel, carritoOptions, variosCarritos } from '../../addons/carrito'
+import CarritoChip from '../../components/CarritoChip.vue'
 const { proxy }=getCurrentInstance()
-const mio=computed(()=>miCarrito(proxy.$store)),carrito=ref(null)
+const varios=computed(variosCarritos),carrito=ref(null)
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,today=()=>iso(new Date())
 const from=ref(today()),to=ref(today()),user=ref(null),loading=ref(false),downloading=ref(null),quick=ref('hoy')
 const quickOptions=[{label:'Hoy',value:'hoy'},{label:'Ayer',value:'ayer'},{label:'7 días',value:'semana'},{label:'Este mes',value:'mes'}]
@@ -85,7 +86,7 @@ const userColumns=[{name:'nombre',label:'Vendedor',field:'nombre',align:'left'},
 const dayColumns=[{name:'dia',label:'Día',field:'dia',format:v=>fmt(String(v).slice(0,10)),align:'left'},{name:'cantidad',label:'Pedidos',field:'cantidad',align:'center'},{name:'efectivo',label:'Efectivo',field:'efectivo',format:v=>`Bs ${money(v)}`,align:'right'},{name:'qr',label:'QR',field:'qr',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Vendido',field:'total',format:v=>`Bs ${money(v)}`,align:'right'},{name:'ingresos',label:'Ingresos',field:'ingresos',format:v=>`Bs ${money(v)}`,align:'right'},{name:'egresos',label:'Gastos',field:'egresos',format:v=>`Bs ${money(v)}`,align:'right'},{name:'neto',label:'Neto',field:'neto',format:v=>`Bs ${money(v)}`,align:'right',classes:'text-weight-bold'}]
 const movCatColumns=[{name:'tipo',label:'Tipo',field:'tipo',align:'left',format:v=>v==='INGRESO'?'+ ING.':'− GASTO',classes:r=>r.tipo==='INGRESO'?'text-positive':'text-negative'},{name:'nombre',label:'Categoría',field:'nombre',align:'left'},{name:'total',label:'Total',field:'total',format:v=>`Bs ${money(v)}`,align:'right'}]
 const clientColumns=[{name:'nombre',label:'Cliente',field:'nombre',align:'left'},{name:'documento',label:'CI/NIT',field:'documento',align:'left'},{name:'cantidad',label:'Pedidos',field:'cantidad',align:'center'},{name:'total',label:'Total',field:'total',format:v=>`Bs ${money(v)}`,align:'right'}]
-const carritoColumns=[{name:'carrito',label:'Carrito',field:'carrito',align:'left',format:v=>carritoLabel(v)},{name:'cantidad',label:'Pedidos',field:'cantidad',align:'center'},{name:'efectivo',label:'Efectivo',field:'efectivo',format:v=>`Bs ${money(v)}`,align:'right'},{name:'qr',label:'QR',field:'qr',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',format:v=>`Bs ${money(v)}`,align:'right'}]
+const carritoColumns=[{name:'carrito',label:'Carrito',field:'carrito',align:'left',format:(v,r)=>carritoLabel(v,r.nombre)},{name:'cantidad',label:'Pedidos',field:'cantidad',align:'center'},{name:'efectivo',label:'Efectivo',field:'efectivo',format:v=>`Bs ${money(v)}`,align:'right'},{name:'qr',label:'QR',field:'qr',format:v=>`Bs ${money(v)}`,align:'right'},{name:'total',label:'Total',field:'total',format:v=>`Bs ${money(v)}`,align:'right'}]
 const params=()=>({desde:from.value,hasta:to.value,user_id:user.value?.id,carrito:carrito.value})
 function applyQuick(v){const d=new Date();if(v==='hoy'){from.value=to.value=iso(d)}else if(v==='ayer'){d.setDate(d.getDate()-1);from.value=to.value=iso(d)}else if(v==='semana'){to.value=iso(d);d.setDate(d.getDate()-6);from.value=iso(d)}else if(v==='mes'){to.value=iso(d);from.value=iso(new Date(d.getFullYear(),d.getMonth(),1))}load()}
 function load(){loading.value=true;proxy.$axios.get('/reportes',{params:params()}).then(res=>Object.assign(data,res.data)).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo cargar el reporte')).finally(()=>loading.value=false)}

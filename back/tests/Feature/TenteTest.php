@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Caja;
+use App\Models\Carrito;
 use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\User;
 use App\Models\Venta;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -46,6 +48,14 @@ class TenteTest extends TestCase
         ], $extra));
     }
 
+    /** Plato de Ricoza (carrito 2) a Bs 60, para vender lo mismo que `vender()` en otro carrito. */
+    private function venderRicoza(array $extra = []): TestResponse
+    {
+        $plato = Producto::firstOrCreate(['codigo' => 'RIC-900'], ['carrito' => 2, 'nombre' => 'POLLO RICOZA', 'precio_venta' => 60, 'disponible' => true]);
+
+        return $this->vender(['detalles' => [['producto_id' => $plato->id, 'cantidad' => 1]], ...$extra]);
+    }
+
     public function test_initial_users_login_with_their_roles(): void
     {
         foreach (['admin' => 'Administrador', 'vendedor' => 'Vendedor', 'cocinero' => 'Cocinero'] as $username => $rol) {
@@ -63,7 +73,7 @@ class TenteTest extends TestCase
 
     public function test_menu_is_loaded_with_photos(): void
     {
-        $this->assertSame(10, Producto::count());
+        $this->assertSame(10, Producto::where('carrito', 1)->count());
         $this->assertEquals(30, $this->producto('TEN-001')->precio_venta);
         $this->assertEquals(15, $this->producto('TEN-002')->precio_venta);
         $this->assertEquals(20, $this->producto('TEN-003')->precio_venta);
@@ -93,9 +103,9 @@ class TenteTest extends TestCase
         $id = $this->postJson('/api/cajas', ['monto_apertura' => 100])->assertCreated()->json('id');
         // Cada carrito lleva su numeración dentro de la misma caja.
         $this->assertSame(1, $this->vender(['carrito' => 1])->assertCreated()->json('ticket'));
-        $this->assertSame(1, $this->vender(['carrito' => 2])->assertCreated()->json('ticket'));
+        $this->assertSame(1, $this->venderRicoza(['carrito' => 2])->assertCreated()->json('ticket'));
         $this->travelTo('2026-11-06 00:30:00');
-        $this->assertSame(2, $this->vender(['carrito' => 2])->assertCreated()->json('ticket'));
+        $this->assertSame(2, $this->venderRicoza(['carrito' => 2])->assertCreated()->json('ticket'));
         $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 20, 'tipo_pago' => 'EFECTIVO', 'carrito' => 2])
             ->assertCreated()->assertJsonPath('caja_id', $id)->assertJsonPath('carrito', 2);
 
@@ -355,26 +365,28 @@ class TenteTest extends TestCase
     {
         Sanctum::actingAs($this->user('admin'));
         $vendedor = $this->user('vendedor');
-        $this->putJson("/api/users/{$vendedor->id}", ['carrito' => 3])->assertOk()->assertJsonPath('carrito', 3);
-        $this->putJson("/api/users/{$vendedor->id}", ['carrito' => 11])->assertStatus(422);
         $cocinero = $this->user('cocinero');
-        $this->putJson("/api/users/{$cocinero->id}", ['carrito' => 3])->assertOk();
+        $this->putJson("/api/users/{$vendedor->id}", ['carritos' => [1]])->assertOk()->assertJsonPath('carritos', [1]);
+        $this->putJson("/api/users/{$vendedor->id}", ['carritos' => [99]])->assertStatus(422);
+        $this->putJson("/api/users/{$cocinero->id}", ['carritos' => [1]])->assertOk();
 
-        // El admin (todos los carritos) vende en el carrito 5 y sin carrito; cada uno numera aparte.
-        $otro = $this->vender(['carrito' => 5])->assertCreated()->assertJsonPath('carrito', 5)->assertJsonPath('ticket', 1)->json('id');
-        $this->vender()->assertCreated()->assertJsonPath('carrito', null);
-        $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 10, 'tipo_pago' => 'EFECTIVO', 'carrito' => 5])->assertCreated();
+        // El admin (todos los carritos) vende en Ricoza; el carrito sale de los platos.
+        $otro = $this->venderRicoza()->assertCreated()->assertJsonPath('carrito', 2)->assertJsonPath('carrito_nombre', 'Ricoza')->assertJsonPath('ticket', 1)->json('id');
+        $this->postJson('/api/movimientos', ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 10, 'tipo_pago' => 'EFECTIVO', 'carrito' => 2])->assertCreated()->assertJsonPath('carrito_nombre', 'Ricoza');
 
-        // El vendedor del carrito 3 vende siempre en el suyo, aunque mande otro.
+        // El vendedor de Tenté sólo vende y ve lo de Tenté.
         Sanctum::actingAs($vendedor->fresh());
-        $propia = $this->vender(['carrito' => 5])->assertCreated()->assertJsonPath('carrito', 3)->assertJsonPath('ticket', 1)->json('id');
+        $propia = $this->vender()->assertCreated()->assertJsonPath('carrito', 1)->assertJsonPath('ticket', 1)->json('id');
+        $this->venderRicoza()->assertForbidden();
+        $this->assertSame(['Tenté'], collect($this->getJson('/api/carritos?todos=1')->assertOk()->json())->pluck('nombre')->all());
+        $this->assertSame([1], collect($this->getJson('/api/productos?per_page=0&carrito=2')->json('data'))->pluck('carrito')->unique()->all());
         $this->assertSame([$propia], collect($this->getJson('/api/ventas')->assertOk()->json('data'))->pluck('id')->all());
-        $this->getJson('/api/ventas?carrito=5')->assertOk()->assertJsonPath('total', 1);
+        $this->getJson('/api/ventas?carrito=2')->assertOk()->assertJsonPath('total', 1);
         $this->getJson("/api/ventas/{$otro}")->assertForbidden();
         $this->assertEquals(60, $this->getJson('/api/ventas-resumen')->json('total'));
         $this->assertEquals(0, $this->getJson('/api/ventas-resumen')->json('egresos'));
 
-        // La cocina del carrito 3 sólo ve y mueve sus pedidos.
+        // La cocina de Tenté sólo ve y mueve sus pedidos.
         Sanctum::actingAs($cocinero->fresh());
         $this->assertSame([$propia], collect($this->getJson('/api/cocina')->json('pedidos'))->pluck('id')->all());
         $this->putJson("/api/ventas/{$otro}/cocina", ['estado_cocina' => 'LISTO'])->assertForbidden();
@@ -382,14 +394,103 @@ class TenteTest extends TestCase
 
         // El admin ve todo y puede filtrar por carrito.
         Sanctum::actingAs($this->user('admin'));
-        $this->getJson('/api/cocina')->assertJsonCount(3, 'pedidos');
-        $this->getJson('/api/ventas?carrito=5')->assertJsonPath('total', 1);
+        $this->getJson('/api/cocina')->assertJsonCount(2, 'pedidos');
+        $this->getJson('/api/ventas?carrito=2')->assertJsonPath('total', 1);
         $report = $this->getJson('/api/reportes')->assertOk();
-        $this->assertEquals(180, $report->json('resumen.total'));
-        $this->assertCount(3, $report->json('por_carrito'));
-        $this->assertEquals(60, $this->getJson('/api/reportes?carrito=5')->json('resumen.total'));
-        $this->assertEquals(10, $this->getJson('/api/reportes?carrito=5')->json('resumen.egresos'));
-        $this->get('/api/reportes-exportar/excel?carrito=5')->assertOk();
-        $this->get('/api/reportes-exportar/pdf?carrito=5')->assertOk();
+        $this->assertEquals(120, $report->json('resumen.total'));
+        $this->assertSame(['Tenté', 'Ricoza'], collect($report->json('por_carrito'))->pluck('nombre')->all());
+        $this->assertEquals(60, $this->getJson('/api/reportes?carrito=2')->json('resumen.total'));
+        $this->assertEquals(10, $this->getJson('/api/reportes?carrito=2')->json('resumen.egresos'));
+        $this->get('/api/reportes-exportar/excel?carrito=2')->assertOk();
+        $this->get('/api/reportes-exportar/pdf?carrito=2')->assertOk();
+    }
+
+    public function test_a_sale_cannot_mix_or_mistake_carritos(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $ricoza = $this->venderRicoza()->json('detalles.0.producto_id');
+        $mixto = [['producto_id' => $ricoza, 'cantidad' => 1], ['producto_id' => $this->producto('TEN-001')->id, 'cantidad' => 1]];
+        $this->vender(['detalles' => $mixto])->assertStatus(422);
+        $this->vender(['carrito' => 2])->assertStatus(422); // Platos de Tenté con la pantalla de Ricoza.
+        $this->assertSame(1, Venta::count());
+
+        // Sin decir el carrito (app móvil) llega un solo menú, no los platos repetidos.
+        $app = fn () => collect($this->getJson('/api/productos?per_page=500&disponibles=1')->json('data'))->pluck('carrito')->unique()->values()->all();
+        $this->assertSame([1], $app());
+        $this->user('vendedor')->carritos()->sync([2]);
+        Sanctum::actingAs($this->user('vendedor'));
+        $this->assertSame([2], $app());
+        Sanctum::actingAs($this->user('admin'));
+
+        // Desactivado, su menú deja de ofrecerse y no se puede vender.
+        Carrito::find(2)->update(['activo' => false]);
+        $this->venderRicoza()->assertStatus(422);
+        $this->getJson('/api/productos?per_page=0&disponibles=1&carrito=2')->assertJsonPath('total', 0);
+    }
+
+    public function test_user_with_several_carritos(): void
+    {
+        $tercero = Carrito::create(['nombre' => 'Otro']);
+        $vendedor = $this->user('vendedor');
+        $vendedor->givePermissionTo('Registrar Movimientos');
+        $vendedor->carritos()->sync([1, 2]);
+        Sanctum::actingAs($vendedor);
+        $this->vender()->assertCreated();
+        $this->venderRicoza()->assertCreated();
+        $this->getJson('/api/ventas')->assertJsonPath('total', 2);
+        $this->getJson('/api/ventas?carrito=2')->assertJsonPath('total', 1);
+        $this->getJson("/api/ventas?carrito={$tercero->id}")->assertJsonPath('total', 2); // No es suyo: se ignora.
+        $this->getJson('/api/carritos')->assertJsonCount(2);
+        $gasto = ['tipo' => 'EGRESO', 'concepto' => 'gas', 'monto' => 5, 'tipo_pago' => 'EFECTIVO'];
+        $this->postJson('/api/movimientos', $gasto)->assertStatus(422);
+        $this->postJson('/api/movimientos', [...$gasto, 'carrito' => $tercero->id])->assertForbidden();
+        $this->postJson('/api/movimientos', [...$gasto, 'carrito' => 2])->assertCreated();
+    }
+
+    public function test_carritos_admin(): void
+    {
+        Sanctum::actingAs($this->user('vendedor'));
+        $datos = ['nombre' => 'Postres', 'color' => '#112233', 'color_secundario' => '#445566'];
+        $this->postJson('/api/carritos', $datos)->assertForbidden();
+
+        Sanctum::actingAs($this->user('admin'));
+        $id = $this->postJson('/api/carritos', $datos)->assertCreated()->assertJsonPath('activo', true)->json('id');
+        $this->postJson('/api/carritos', $datos)->assertStatus(422);
+        $this->putJson("/api/carritos/{$id}", [...$datos, 'color' => 'rojo'])->assertStatus(422);
+        $this->putJson("/api/carritos/{$id}", [...$datos, 'activo' => false])->assertOk()->assertJsonPath('activo', false);
+
+        $logo = $this->post("/api/carritos/{$id}/logo", ['logo' => UploadedFile::fake()->image('logo.png', 900, 300)])->assertOk()->json('logo');
+        $this->assertFileExists(public_path('images/'.$logo));
+        unlink(public_path('images/'.$logo));
+
+        // Nace con el menú de Tenté, como platos propios.
+        $menu = fn (int $c) => Producto::where('carrito', $c)->orderBy('orden')->get()->map->only(['nombre', 'categoria', 'precio_venta', 'foto'])->all();
+        $this->assertCount(10, $menu($id));
+        $this->assertSame($menu(1), $menu($id));
+        $this->assertSame($menu(1), $menu(2)); // Ricoza lo recibe por migración.
+        $this->producto('POS-001')->update(['precio_venta' => 99]);
+        $this->assertEquals(30, $this->producto('TEN-001')->precio_venta);
+
+        // Cambiar la foto de la copia no borra el archivo que sigue usando el original.
+        $foto = 'productos/producto_test_compartida.webp';
+        file_put_contents(public_path('images/'.$foto), 'x');
+        Producto::whereIn('codigo', ['TEN-001', 'POS-001'])->update(['foto' => $foto]);
+        $nueva = $this->post('/api/productos/'.$this->producto('POS-001')->id.'/foto', ['foto' => UploadedFile::fake()->image('a.png')])->assertOk()->json('foto');
+        $this->assertFileExists(public_path('images/'.$foto));
+        unlink(public_path('images/'.$foto));
+        unlink(public_path('images/'.$nueva));
+
+        $plato = $this->postJson('/api/productos', ['carrito' => $id, 'codigo' => 'pos-900', 'nombre' => 'flan', 'precio_venta' => 8])->assertCreated()->assertJsonPath('carrito', $id)->json('id');
+        $this->deleteJson("/api/productos/{$plato}")->assertOk();
+        // Con un usuario asignado tampoco: se quedaría sin restricción.
+        $this->user('cocinero')->carritos()->sync([$id]);
+        $this->deleteJson("/api/carritos/{$id}")->assertStatus(422);
+        $this->user('cocinero')->carritos()->sync([]);
+        $this->deleteJson("/api/carritos/{$id}")->assertOk();
+        $this->assertCount(0, $menu($id));
+        $this->deleteJson('/api/carritos/1')->assertStatus(422);
+
+        // Sin indicar carrito, el plato es de Tenté.
+        $this->postJson('/api/productos', ['codigo' => 'x-1', 'nombre' => 'x', 'precio_venta' => 8])->assertCreated()->assertJsonPath('carrito', 1);
     }
 }

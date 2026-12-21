@@ -2,45 +2,62 @@
 
 namespace App\Support;
 
+use App\Models\Carrito as CarritoModel;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 /**
- * Carritos (puestos de venta). Un usuario con `carrito` sólo vende, ve y atiende en cocina
- * lo de su carrito; con `carrito` null tiene todos y puede filtrar con ?carrito=N.
+ * Acceso por carrito (negocio: Tenté, Ricoza…). Un usuario con carritos asignados sólo vende, ve y
+ * atiende en cocina los suyos; sin ninguno asignado tiene todos. Con más de uno puede filtrar con ?carrito=ID.
  */
 class Carrito
 {
-    public const TOTAL = 10;
-
-    /** Carrito al que está restringido el usuario de la petición (null = todos). */
-    public static function asignado(Request $request): ?int
+    /** Ids de los carritos a los que está restringido el usuario de la petición (null = todos). */
+    public static function asignados(Request $request): ?array
     {
-        $carrito = $request->user()?->carrito;
-
-        return $carrito ? (int) $carrito : null;
+        return $request->user()?->carritosAsignados() ?: null;
     }
 
-    /** Carrito por el que hay que filtrar: el asignado o, si tiene todos, el elegido en ?carrito. */
-    public static function filtro(Request $request): ?int
+    /** Ids por los que hay que filtrar (null = sin filtro): el elegido en ?carrito si es suyo, o todos los suyos. */
+    public static function filtro(Request $request): ?array
     {
-        if ($asignado = self::asignado($request)) {
-            return $asignado;
-        }
         $elegido = $request->integer('carrito');
 
-        return $elegido >= 1 && $elegido <= self::TOTAL ? $elegido : null;
+        return $elegido > 0 && self::permitido($request, $elegido) ? [$elegido] : self::asignados($request);
     }
 
     /** Aplica el filtro a una consulta Eloquent o DB::table. */
     public static function aplicar($query, Request $request, string $columna = 'carrito')
     {
-        return $query->when(self::filtro($request), fn ($q, $c) => $q->where($columna, $c));
+        return $query->when(self::filtro($request), fn ($q, $ids) => $q->whereIn($columna, $ids));
     }
 
-    /** Un usuario de un carrito no toca registros de otro carrito. */
+    public static function permitido(Request $request, ?int $carrito): bool
+    {
+        $asignados = self::asignados($request);
+
+        return $asignados === null || in_array($carrito, $asignados, true);
+    }
+
+    /** Un usuario con carritos asignados no toca registros de otro carrito. */
     public static function autorizar(Request $request, $registro): void
     {
-        $asignado = self::asignado($request);
-        abort_if($asignado && (int) $registro->carrito !== $asignado, 403, 'Este registro es de otro carrito');
+        abort_unless(self::permitido($request, $registro->carrito), 403, 'Este registro es de otro carrito');
+    }
+
+    /** Usuarios para los filtros: los que comparten algún carrito con quien consulta. */
+    public static function usuarios(Request $request)
+    {
+        return User::when(self::asignados($request), fn ($q, $ids) => $q->where(fn ($q) => $q
+            ->whereHas('carritos', fn ($q) => $q->whereIn('carritos.id', $ids))->orWhereDoesntHave('carritos')))
+            ->orderBy('name')->get(['id', 'name']);
+    }
+
+    /** El único carrito del filtro, o null si se están mirando varios. */
+    public static function unico(Request $request): ?CarritoModel
+    {
+        $ids = self::filtro($request);
+
+        return $ids && count($ids) === 1 ? CarritoModel::withTrashed()->find($ids[0]) : null;
     }
 }

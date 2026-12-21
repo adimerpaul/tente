@@ -60,7 +60,7 @@
       v-model="leftDrawerOpen"
       bordered
       show-if-above
-      :width="200"
+      :width="184"
       :breakpoint="700"
       class="app-drawer text-white"
     >
@@ -70,7 +70,21 @@
             <img src="/logo-tente-blanco.png" :alt="companyName" />
           </div>
 
-          <div class="drawer-eyebrow">Módulos</div>
+          <!-- Un recuadro por carrito: el logo abre la venta y debajo van sus accesos a vender y cocina -->
+          <div v-if="canSell || canCook" class="drawer-carritos">
+            <div v-for="c in carritosActivos" :key="c.id" class="drawer-carrito" :class="{ 'drawer-carrito--active': carritoRuta === c.id }" :style="{ '--c': c.color, '--c2': c.color_secundario, '--sobre-c2': textoSobre(c.color_secundario) }">
+              <router-link :to="canSell ? `/ventas/nueva/${c.id}` : `/cocina/${c.id}`" class="drawer-carrito__logo" :aria-label="`${canSell ? 'Vender en' : 'Cocina de'} ${c.nombre}`">
+                <CarritoLogo :carrito="c" ancho="100%" alto="40px" />
+                <q-badge v-if="canSell && $store.pendingIn(c.id)" floating rounded color="negative" :label="$store.pendingIn(c.id)" />
+                <span class="drawer-carrito__nombre">{{ c.nombre }}</span>
+                <q-tooltip>{{ canSell ? 'Vender en' : 'Cocina de' }} {{ c.nombre }}</q-tooltip>
+              </router-link>
+              <div class="drawer-carrito__accesos">
+                <router-link v-if="canSell" :to="`/ventas/nueva/${c.id}`" active-class="activo" :aria-label="`Vender en ${c.nombre}`"><q-icon name="point_of_sale" size="18px" /><q-tooltip>Vender en {{ c.nombre }}</q-tooltip></router-link>
+                <router-link v-if="canCook" :to="`/cocina/${c.id}`" active-class="activo" :aria-label="`Cocina de ${c.nombre}`"><q-icon name="soup_kitchen" size="18px" /><q-tooltip>Cocina de {{ c.nombre }}</q-tooltip></router-link>
+              </div>
+            </div>
+          </div>
 
           <q-list dense class="drawer-menu">
             <q-item
@@ -148,7 +162,8 @@
 import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
 import { clearSession } from '../addons/sesion'
 import { companyData } from '../addons/empresa'
-import { miCarrito } from '../addons/carrito'
+import { buscarCarrito, cargarCarritos, carritosVenta, misCarritos, textoSobre } from '../addons/carrito'
+import CarritoLogo from '../components/CarritoLogo.vue'
 import { connectSocket, loadVoices, onCocina, saveVoiceSettings, speak, voiceSettings, voiceSupported } from '../addons/cocinaSocket'
 
 const { proxy } = getCurrentInstance()
@@ -165,13 +180,18 @@ let offCocina = null, socket = null
 const socketEstado = () => { socketOk.value = !!socket?.connected }
 function avisoCocina (data) {
   if (!proxy.$store.isLogged || !avisosPara().includes(data?.tipo)) return
-  // Con carrito asignado sólo interesan los avisos de ese carrito.
-  const mio = miCarrito(proxy.$store)
-  if (mio && Number(data.carrito) !== mio) return
+  // Sólo interesan los avisos de los carritos del usuario.
+  if (misCarritos().length && !buscarCarrito(data.carrito)) return
   proxy.$alert.kitchen(data.mensaje, data.usuario_nombre || '', data.tipo)
   // La voz sólo suena en la pantalla de cocina; en la caja y demás páginas el aviso es sólo visual.
-  if (proxy.$route.path.startsWith('/cocina')) speak(data.mensaje)
+  // Mirando la cocina de un carrito no se leen los pedidos de otro.
+  if (proxy.$route.path.startsWith('/cocina') && (!carritoRuta.value || carritoRuta.value === Number(data.carrito))) speak(data.mensaje)
 }
+
+// ── Carritos del usuario: iconos para vender y cocina en el menú ──
+const carritosActivos = computed(carritosVenta)
+const canSell = computed(() => proxy.$store.hasPermission('Crear Ventas')), canCook = computed(() => proxy.$store.hasPermission('Ver Cocina'))
+const carritoRuta = computed(() => Number(proxy.$route.params.carrito) || null)
 
 const leftDrawerOpen = ref(false)
 const companyName = ref(companyData().nombre_empresa || 'Tenté')
@@ -183,12 +203,12 @@ const marcarEstadoRed = () => { sinRed.value = !navigator.onLine }
 
 const links = [
   { title: 'Inicio', icon: 'dashboard', link: '/', can: null },
-  { title: 'Nueva venta', icon: 'point_of_sale', link: '/ventas/nueva', can: 'Crear Ventas' },
   { title: 'Ventas', icon: 'receipt_long', link: '/ventas', can: 'Ver Ventas' },
   { title: 'Cierres de caja', icon: 'lock_clock', link: '/cajas', can: 'Ver Cierres de Caja' },
-  { title: 'Cocina', icon: 'soup_kitchen', link: '/cocina', can: 'Ver Cocina' },
+  { title: 'Cocina (todos)', icon: 'soup_kitchen', link: '/cocina', can: 'Ver Cocina' },
   { title: 'Clientes', icon: 'groups', link: '/clientes', can: 'Ver Clientes' },
   { title: 'Productos', icon: 'lunch_dining', link: '/productos', can: 'Ver Productos' },
+  { title: 'Carritos', icon: 'storefront', link: '/carritos', can: 'Gestionar Carritos' },
   { title: 'Reportes', icon: 'insights', link: '/reportes', can: 'Ver Reportes' },
   { title: 'Usuarios', icon: 'people', link: '/usuarios', can: 'Ver Usuarios' },
   { title: 'Roles y permisos', icon: 'admin_panel_settings', link: '/roles', can: 'Gestionar Roles' },
@@ -196,7 +216,7 @@ const links = [
 ]
 
 // `can` puede ser un permiso o una lista: con cualquiera de ellos el ítem se muestra.
-const visibleLinks = computed(() => links.filter(link => link.can === null || proxy.$store.hasPermission(link.can)))
+const visibleLinks = computed(() => links.filter(link => (link.can === null || proxy.$store.hasPermission(link.can)) && (link.link !== '/cocina' || carritosActivos.value.length !== 1)))
 
 function toggleLeftDrawer () {
   leftDrawerOpen.value = !leftDrawerOpen.value
@@ -208,6 +228,7 @@ onMounted(() => {
   socket = connectSocket()
   socket?.on('connect', socketEstado); socket?.on('disconnect', socketEstado); socketEstado()
   offCocina = onCocina(avisoCocina)
+  cargarCarritos(proxy.$axios).catch(() => { /* sin conexión: se usan los guardados */ })
   proxy.$axios.get('/configuracion').then(({ data }) => {
     data.logo_url = data.logo ? `${proxy.$imgBase}/images/${data.logo}` : null
     companyName.value = data.nombre_empresa || 'Tenté'
@@ -252,34 +273,86 @@ function logout () {
 .drawer-brand {
   display: flex;
   justify-content: center;
-  padding: 6px 4px 10px;
-  margin-bottom: 4px;
-  border-bottom: 3px solid #f6a204;
+  padding: 0 4px 6px;
+  margin-bottom: 6px;
+  border-bottom: 2px solid #f6a204;
 }
 
 .drawer-brand img {
-  width: 150px;
+  width: 96px;
   max-width: 100%;
   object-fit: contain;
 }
 
-.drawer-eyebrow {
-  padding: 4px 8px;
-  color: rgba(255, 255, 255, 0.7);
+.drawer-carritos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.drawer-carrito {
+  min-width: 0;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 2px solid transparent;
+}
+
+.drawer-carrito--active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #f6a204;
+}
+
+.drawer-carrito__logo {
+  position: relative;
+  display: block;
+  padding: 3px 3px 0;
+  text-decoration: none;
+}
+
+.drawer-carrito__nombre {
+  display: block;
+  overflow: hidden;
+  color: var(--c2);
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 13px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-carrito__accesos {
+  display: flex;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 0 0 6px 6px;
+}
+
+.drawer-carrito__accesos a {
+  flex: 1;
+  padding: 4px 0;
+  background: var(--c2);
+  color: var(--sobre-c2);
+  text-align: center;
+  text-decoration: none;
+}
+
+.drawer-carrito__accesos a:hover,
+.drawer-carrito__accesos a:focus-visible,
+.drawer-carrito__accesos a.activo {
+  background: var(--c);
+  color: #1d1d1d;
 }
 
 .drawer-menu {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .drawer-menu-link {
-  min-height: 34px;
+  min-height: 28px;
   padding: 0 8px;
   border-radius: 8px;
   color: rgba(255, 255, 255, 0.9);
@@ -295,7 +368,7 @@ function logout () {
 }
 
 .drawer-menu-link__label {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 

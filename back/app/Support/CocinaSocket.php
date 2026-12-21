@@ -34,6 +34,7 @@ class CocinaSocket
             'id' => $venta->id,
             'ticket' => $venta->ticket,
             'carrito' => $venta->carrito,
+            'carrito_nombre' => $venta->carrito_nombre,
             'numero' => $venta->numero,
             'cliente_nombre' => $venta->cliente_nombre,
             'tipo_consumo' => $venta->tipo_consumo,
@@ -56,7 +57,7 @@ class CocinaSocket
     public static function message(string $tipo, Venta $venta): string
     {
         // Con carrito el número va acompañado: cada carrito numera sus pedidos por separado.
-        $numero = $venta->ticket.($venta->carrito ? ' del carrito '.$venta->carrito : '');
+        $numero = $venta->ticket.($venta->carrito_nombre ? ' de '.$venta->carrito_nombre : '');
         $pedido = 'Pedido número '.$numero;
         $cliente = $venta->cliente_nombre && $venta->cliente_nombre !== 'SIN NOMBRE' ? ', '.$venta->cliente_nombre : '';
         $consumo = $venta->tipo_consumo === 'MESA' ? 'para comer aquí' : 'para llevar';

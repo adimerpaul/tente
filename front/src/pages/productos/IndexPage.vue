@@ -1,8 +1,12 @@
 <template>
   <q-page class="q-pa-sm">
     <div class="row items-center q-mb-sm">
-      <div><div class="text-subtitle1 text-weight-bold">Productos</div><div class="text-caption text-grey-7">Menú de Tenté · lo que no está disponible no aparece al vender</div></div>
+      <div><div class="text-subtitle1 text-weight-bold">Productos</div><div class="text-caption text-grey-7">{{actual?`Menú de ${actual.nombre}`:'Menú de todos los carritos'}} · lo que no está disponible no aparece al vender</div></div>
       <q-space/><q-btn v-if="can('Crear Productos')" dense unelevated color="primary" icon="add" label="Nuevo plato" no-caps @click="openForm()"/>
+    </div>
+    <div v-if="carritos.length>1" class="row q-gutter-xs q-mb-sm">
+      <button type="button" class="carrito-tab" :class="{'carrito-tab--on':!carrito}" @click="setCarrito(null)">Todos</button>
+      <button v-for="c in carritos" :key="c.id" type="button" class="carrito-tab" :class="{'carrito-tab--on':carrito===c.id}" :style="carrito===c.id?{borderColor:c.color_secundario}:{}" @click="setCarrito(c.id)"><CarritoLogo :carrito="c" ancho="52px" alto="28px"/>{{c.nombre}} <q-badge rounded color="grey-7" :label="rows.filter(p=>p.carrito===c.id).length"/></button>
     </div>
     <q-card flat bordered>
       <q-card-section class="row q-col-gutter-sm q-pa-sm items-center">
@@ -18,6 +22,7 @@
               <img v-if="p.foto" :src="photo(p.foto)" :alt="p.nombre"/><q-icon v-else name="lunch_dining" size="56px" color="orange-3"/>
               <div v-if="can('Editar Productos')" class="product__overlay"><q-icon name="photo_camera"/> Cambiar foto</div>
               <q-badge v-if="!p.disponible" color="negative" label="NO DISPONIBLE" class="product__badge"/>
+              <CarritoChip v-if="carritos.length>1" :id="p.carrito" class="product__carrito"/>
             </div>
             <q-card-section class="q-pa-sm">
               <div class="row items-start no-wrap"><div class="col"><div class="text-caption text-grey-6">{{p.codigo}} · {{p.categoria||'SIN CATEGORÍA'}}</div><div class="text-weight-bold product__name">{{p.nombre}}</div></div><div class="product__price">Bs {{money(p.precio_venta)}}</div></div>
@@ -42,6 +47,7 @@
         <q-form @submit="save">
           <q-card-section class="row items-center q-py-sm bg-orange-1"><q-icon name="lunch_dining" color="primary" size="22px" class="q-mr-sm"/><div class="text-subtitle1 text-weight-bold">{{form.id?'Editar plato':'Nuevo plato'}}</div><q-space/><q-btn flat round dense icon="close" v-close-popup/></q-card-section>
           <q-card-section class="row q-col-gutter-sm">
+            <q-select v-if="carritos.length>1" :model-value="form.carrito" :options="carritoOptions(null)" emit-value map-options dense outlined label="Carrito *" class="col-12" :rules="[v=>!!v||'Elige el carrito']" hide-bottom-space @update:model-value="pickCarrito"><template #prepend><CarritoLogo v-if="form.carrito" :carrito="buscarCarrito(form.carrito)" ancho="44px" alto="26px"/><q-icon v-else name="storefront"/></template></q-select>
             <q-input v-model="form.codigo" v-uppercase dense outlined label="Código *" class="col-4" :rules="[v=>!!v||'Requerido']" hide-bottom-space/>
             <q-input v-model="form.nombre" v-uppercase dense outlined label="Nombre *" class="col-8" :rules="[v=>!!v||'Requerido']" hide-bottom-space/>
             <q-select v-model="form.categoria" dense outlined label="Categoría" class="col-6" :options="categoryOptions" use-input new-value-mode="add-unique" hide-selected fill-input input-debounce="0" @input-value="v=>form.categoria=v?.toUpperCase()"/>
@@ -60,16 +66,25 @@
 <script setup>
 import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue'
 import { categoriaIcon } from '../../addons/categoriaIcon'
+import { buscarCarrito, carritoOptions, misCarritos } from '../../addons/carrito'
+import CarritoChip from '../../components/CarritoChip.vue'
+import CarritoLogo from '../../components/CarritoLogo.vue'
 const { proxy }=getCurrentInstance()
 const rows=ref([]),loading=ref(false),saving=ref(false),dialog=ref(false),search=ref(''),category=ref('TODOS'),photoFile=ref(null),photoInput=ref(null),photoTarget=ref(null)
-const empty=()=>({id:null,codigo:'',nombre:'',categoria:'',precio_venta:0,descripcion:'',orden:null,disponible:true}),form=reactive(empty())
+// Cada plato es de un carrito; sin filtro (varios carritos) el formulario obliga a elegirlo.
+const carritos=computed(misCarritos),carrito=ref(Number(proxy.$route.query.carrito)||null),actual=computed(()=>buscarCarrito(carrito.value)||(carritos.value.length===1?carritos.value[0]:null))
+const empty=()=>({id:null,carrito:null,codigo:'',nombre:'',categoria:'',precio_venta:0,descripcion:'',orden:null,disponible:true}),form=reactive(empty())
 const money=v=>Number(v||0).toFixed(2),can=p=>proxy.$store.hasPermission(p),photo=f=>`${proxy.$imgBase}/images/${f}`
-const categoryOptions=computed(()=>[...new Set(rows.value.map(p=>p.categoria).filter(Boolean))])
+const delCarrito=id=>rows.value.filter(p=>!id||p.carrito===id)
+const categoryOptions=computed(()=>[...new Set(delCarrito(dialog.value?form.carrito:carrito.value).map(p=>p.categoria).filter(Boolean))])
 const categories=computed(()=>['TODOS',...categoryOptions.value])
-const filtered=computed(()=>{const q=(search.value||'').toUpperCase();return rows.value.filter(p=>(category.value==='TODOS'||p.categoria===category.value)&&(!q||p.nombre.includes(q)||p.codigo.includes(q)))})
+const filtered=computed(()=>{const q=(search.value||'').toUpperCase();return delCarrito(carrito.value).filter(p=>(category.value==='TODOS'||p.categoria===category.value)&&(!q||p.nombre.includes(q)||p.codigo.includes(q)))})
 function load(){loading.value=true;proxy.$axios.get('/productos',{params:{per_page:0}}).then(r=>rows.value=r.data.data).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los productos')).finally(()=>loading.value=false)}
-function nextCode(){const n=rows.value.map(p=>Number(String(p.codigo).replace(/\D/g,''))||0);return `TEN-${String(Math.max(0,...n)+1).padStart(3,'0')}`}
-function openForm(row=null){Object.assign(form,empty(),row?{...row,precio_venta:Number(row.precio_venta)}:{codigo:nextCode()});dialog.value=true}
+function setCarrito(id){carrito.value=id;category.value='TODOS'}
+// Código con las tres primeras letras del carrito: TEN-011, RIC-001.
+function nextCode(id){const c=buscarCarrito(id);if(!c)return '';const pre=(c.nombre.normalize('NFD').replace(/[^a-z0-9]/gi,'').slice(0,3)||'CAR').toUpperCase()+'-',n=rows.value.filter(p=>p.codigo.startsWith(pre)).map(p=>Number(p.codigo.slice(pre.length))||0);return `${pre}${String(Math.max(0,...n)+1).padStart(3,'0')}`}
+function pickCarrito(id){if(!form.id&&(!form.codigo||form.codigo===nextCode(form.carrito)))form.codigo=nextCode(id);form.carrito=id}
+function openForm(row=null){const id=actual.value?.id||null;Object.assign(form,empty(),row?{...row,precio_venta:Number(row.precio_venta)}:{carrito:id,codigo:nextCode(id)});dialog.value=true}
 async function save(){saving.value=true;try{if(form.id)await proxy.$axios.put(`/productos/${form.id}`,form);else await proxy.$axios.post('/productos',form);proxy.$alert.success('Plato guardado');dialog.value=false;load()}catch(e){proxy.$alert.error(Object.values(e.response?.data?.errors||{})[0]?.[0]||e.response?.data?.message||'No se pudo guardar')}finally{saving.value=false}}
 function toggle(p){proxy.$axios.patch(`/productos/${p.id}/disponible`).then(r=>{p.disponible=r.data.disponible}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo actualizar'))}
 function remove(p){proxy.$alert.dialog(`¿Eliminar ${p.nombre}?`,'Las ventas anteriores conservan el nombre y precio vendidos.').onOk(()=>proxy.$axios.delete(`/productos/${p.id}`).then(()=>{proxy.$alert.success('Plato eliminado');load()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo eliminar')))}
@@ -79,6 +94,7 @@ onMounted(load)
 </script>
 
 <style scoped>
+.carrito-tab{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:2px 10px 2px 4px;border-radius:8px;border:2px solid #e8dcd2;background:#fff;color:#3b2320;font-weight:700;font-size:12px;cursor:pointer}.carrito-tab:first-child{padding-left:10px}.carrito-tab--on{border-color:#1d1d1d;box-shadow:0 1px 5px rgba(0,0,0,.2)}.product__carrito{position:absolute;top:6px;right:6px}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.product{border-radius:12px;overflow:hidden}.product--off{opacity:.6}
 .product__photo{position:relative;height:130px;background:#fdf0e7;display:flex;align-items:center;justify-content:center;cursor:pointer}.product__photo img{width:100%;height:100%;object-fit:cover}
 .product__overlay{position:absolute;inset:auto 0 0;background:rgba(159,35,33,.8);color:#fff;font-size:11px;text-align:center;padding:3px;opacity:0;transition:.2s}.product__photo:hover .product__overlay{opacity:1}.product__badge{position:absolute;top:6px;left:6px}

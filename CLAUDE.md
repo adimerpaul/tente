@@ -76,9 +76,17 @@ Se usan **roles de spatie** con permisos (`role_has_permissions`); un usuario ti
 - `tipo_consumo` ∈ `LLEVAR | MESA` ("para comer aquí"), por defecto `LLEVAR`; la caja tiene un selector. `PUT /ventas/{id}/consumo` (`Crear Ventas` o `Actualizar Pedidos`) cambia sólo ese campo en una venta `COMPLETADA` y avisa por socket (`CONSUMO`); en `ventas/IndexPage.vue` se cambia tocando la etiqueta, desde el menú de acciones o en el detalle. Los chips de categoría usan `src/addons/categoriaIcon.js` (icono por palabra clave). Cada línea puede llevar `observacion` ("SIN CEBOLLA").
 - `estado` ∈ `COMPLETADA | ANULADA` (lo económico; reportes y dashboard filtran por `COMPLETADA`). Anular no toca nada más (no hay stock).
 
-## Carritos (puestos de venta)
+## Carritos (negocios: Tenté, Ricoza…)
 
-`users.carrito` (1..10, `App\Support\Carrito::TOTAL`; `null` = **todos**). Ventas y movimientos guardan el `carrito` donde se registraron. Quien tiene carrito vende siempre en el suyo (se ignora lo enviado) y sólo ve/toca lo suyo en ventas, resumen, movimientos, cocina, dashboard y reportes (`Carrito::aplicar` en consultas, `Carrito::autorizar` → 403 en show/anular/cocina). Quien tiene todos puede mandar `carrito` al vender (lo elige en `NuevaPage`, guardado en localStorage `carritoTente`) y filtrar con `?carrito=N`. El `ticket` del turno se numera **por carrito**. El aviso de socket lleva `data.carrito` y `MainLayout` descarta los de otro carrito. Front: `src/addons/carrito.js`. No confundir con los 5 "Pedidos" abiertos de la caja (`carts` del store).
+Tabla `carritos` (modelo `Carrito`): `nombre`, `eslogan`, `color`, `color_secundario`, `logo`, `activo`, `orden`. Id 1 = Tenté (`Carrito::PRINCIPAL`, por defecto y no se elimina), id 2 = Ricoza. Se administran en `carritos/IndexPage.vue` con el permiso `Gestionar Carritos`. Un carrito con ventas, movimientos o usuarios no se borra: se desactiva (al borrarlo se van sus platos). Al crear uno se copia el menú de Tenté (`Carrito::copiarMenu`); Ricoza lo recibió por migración (`2026_12_21_010000`). Las copias comparten el archivo de la foto: sólo se borra si ningún otro plato la usa.
+
+- La columna `carrito` (id) está en `productos`, `ventas` y `movimientos`; ventas y movimientos guardan además el snapshot `carrito_nombre`. En movimientos, `null` = de todo el local. `puesto` es el número 1..10 del esquema anterior: sólo histórico, no se usa.
+- **La venta es del carrito de sus platos**: mezclar platos de dos carritos, o mandar un `carrito` distinto al de los platos, da 422. El `ticket` del turno se numera por carrito.
+- Usuarios: `carrito_user` (uno o varios; **sin filas = todos**). La API lo expone como `carritos: [ids]`. `App\Support\Carrito` aplica el acceso: `aplicar` en consultas, `autorizar` → 403, `filtro` (`?carrito=ID`, se ignora si no es suyo), `unico`.
+- Rutas: `GET /carritos` (los del usuario; `?todos=1` para administrar), `POST/PUT/DELETE /carritos`, `POST /carritos/{id}/logo`.
+- Front: `store.carritos` (localStorage `carritosTente`) y `src/addons/carrito.js` (`carritosVenta`, `buscarCarrito`, `temaCarrito`…); componentes `CarritoLogo`, `CarritoChip`, `CarritoElegir`. El carrito va en la ruta: `/ventas/nueva/:carrito?` y `/cocina/:carrito?` (sin él, elegir / todos). `temaCarrito` redefine `--q-primary/secondary/accent` para pintar la pantalla con sus colores. Tickets y comandas llevan el logo y nombre del carrito.
+- Los 5 "Pedidos" abiertos de la caja son **por carrito** (`store.pedidos[id]`).
+- La app móvil no envía carrito: `GET /productos?disponibles=1` sin `carrito` devuelve un solo menú (Tenté o el primero del usuario), y la venta sale de ese carrito.
 
 ## Caja (apertura y cierre)
 
@@ -104,7 +112,7 @@ Cierre: `neto = ventas + ingresos − egresos`, `caja_efectivo = efectivo de ven
 
 ## Reportes
 
-`ReporteController`: `GET /reportes?desde&hasta&user_id` (por defecto hoy) con resumen, por producto, categoría, vendedor, día, hora, pago, consumo y mejores clientes; `GET /reportes-exportar/excel` (8 hojas, `App\Exports\VentasReporteExport` + `Comun\HojaTabla`) y `/pdf` (`resources/views/ventas/reporte.blade.php`). Permiso `Ver Reportes`. El panel de inicio (`/dashboard`) usa `Ver Estadísticas`; quien no lo tiene ve accesos rápidos a Nueva venta / Cocina.
+`ReporteController`: `GET /reportes?desde&hasta&user_id` (por defecto hoy) con resumen, por producto, categoría, vendedor, día, hora, pago, consumo y mejores clientes; `GET /reportes-exportar/excel` (9 hojas, `App\Exports\VentasReporteExport` + `Comun\HojaTabla`) y `/pdf` (`resources/views/ventas/reporte.blade.php`). Permiso `Ver Reportes`. El panel de inicio (`/dashboard`) usa `Ver Estadísticas`; quien no lo tiene ve accesos rápidos a Nueva venta / Cocina.
 
 ## Auditoría y soft deletes
 
@@ -117,7 +125,7 @@ Archivos en `back/public/images/**` (no en `storage/`), convertidos a WebP con G
 ## Frontend: convenciones
 
 - `<script setup>` + `const { proxy } = getCurrentInstance()` y luego `proxy.$axios`, `proxy.$alert`, `proxy.$store`, `proxy.$imgBase` (registrados en `front/src/boot/axios.js`). No importar axios directamente.
-- Un único store Pinia en `src/stores/example-store.js` con sesión y los 5 pedidos abiertos (`carts`) de la caja.
+- Un único store Pinia en `src/stores/example-store.js` con sesión, carritos y los 5 pedidos abiertos por carrito.
 - Sesión en localStorage: `tokenTente`, `userTente`, `permissionsTente`; empresa en `empresaTente`. Sólo un 401 cierra la sesión.
 - Notificaciones y diálogos siempre con `proxy.$alert` (`src/addons/Alert.js`; `choose` para casillas).
 - Directiva `v-uppercase` para inputs en mayúsculas.
