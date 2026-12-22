@@ -1,6 +1,8 @@
 <template>
   <q-page class="q-pa-sm">
-    <div class="row items-center q-mb-sm"><div><div class="text-subtitle1 text-weight-bold">Ventas</div><div class="text-caption text-grey-7">{{turno?`Turno de la caja ${caja?.numero} · incluye lo vendido antes y después de medianoche`:'Cambia las fechas para ver el historial'}}<CarritoChip v-if="mio" :carrito="mio" class="q-ml-sm"/></div></div><q-space/>
+    <div class="row items-center q-mb-sm q-gutter-y-xs" :class="{'ventas-head':actual}" :style="temaCarrito(actual)"><CarritoLogo v-if="actual&&!mio" :carrito="actual" ancho="76px" alto="44px" class="q-mr-sm"/><div><div class="text-subtitle1 text-weight-bold">Ventas{{actual&&!mio?` de ${actual.nombre}`:''}}</div><div class="text-caption text-grey-7">{{turno?`Turno de la caja ${caja?.numero} · incluye lo vendido antes y después de medianoche`:'Cambia las fechas para ver el historial'}}<CarritoChip v-if="mio" :carrito="mio" class="q-ml-sm"/></div></div><q-space/>
+      <!-- Filtro por carrito con sus logos (como en cocina): /ventas = todos, /ventas/2 = sólo Ricoza -->
+      <div v-if="!mio" class="row no-wrap q-gutter-xs q-mr-sm"><router-link to="/ventas" class="ventas-tab" :class="{'ventas-tab--on':!actual}">Todos</router-link><router-link v-for="c in misCarritos()" :key="c.id" :to="`/ventas/${c.id}`" class="ventas-tab" :class="{'ventas-tab--on':actual?.id===c.id}" :aria-label="`Ventas de ${c.nombre}`"><CarritoLogo :carrito="c" ancho="52px" alto="30px"/><q-tooltip>Ventas de {{c.nombre}}</q-tooltip></router-link></div>
       <q-btn v-if="can('Ver Reportes')" dense flat color="primary" icon="insights" label="Reportes" no-caps class="q-mr-xs" to="/reportes"/>
       <q-btn-dropdown v-if="can('Registrar Movimientos')" dense unelevated color="secondary" icon="account_balance_wallet" label="Ingreso / egreso" no-caps class="q-mr-xs">
         <q-list dense style="min-width:200px">
@@ -8,7 +10,7 @@
           <q-item clickable v-close-popup @click="openMov('INGRESO')"><q-item-section avatar><q-icon name="south_west" color="positive"/></q-item-section><q-item-section><q-item-label>Ingreso</q-item-label><q-item-label caption>Venta de aceite usado, otros…</q-item-label></q-item-section></q-item>
         </q-list>
       </q-btn-dropdown>
-      <q-btn v-if="can('Crear Ventas')" dense unelevated color="primary" icon="point_of_sale" label="Nueva venta" no-caps to="/ventas/nueva"/>
+      <q-btn v-if="can('Crear Ventas')" dense unelevated color="primary" icon="point_of_sale" label="Nueva venta" no-caps :to="carrito?`/ventas/nueva/${carrito}`:'/ventas/nueva'"/>
     </div>
     <CajaPanel v-model="caja" @loaded="cajaLista"/>
 
@@ -25,7 +27,7 @@
         <q-input v-model="movSearch" dense outlined debounce="300" clearable placeholder="Buscar concepto, categoría o usuario" class="col-12 col-md-4" @update:model-value="loadMovs"><template #prepend><q-icon name="search"/></template></q-input>
         <q-btn-toggle v-model="movTipo" dense no-caps unelevated toggle-color="secondary" color="grey-2" text-color="grey-9" :options="[{label:'Todos',value:null},{label:'Ingresos',value:'INGRESO',icon:'south_west'},{label:'Gastos',value:'EGRESO',icon:'north_east'}]" @update:model-value="loadMovs"/>
         <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="byDate"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="byDate"/>
-        <div class="col-auto"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
+        <div class="col-auto"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="primary" icon="history" label="Ayer" @click="setYesterday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
       </q-card-section>
       <q-table dense flat :rows="movs" :columns="movColumns" row-key="id" :loading="movLoading" :rows-per-page-options="[0]" hide-pagination no-data-label="Sin ingresos ni gastos en el periodo">
         <template #body-cell-tipo="p"><q-td :props="p"><q-chip dense square :color="p.value==='INGRESO'?'positive':'negative'" text-color="white" :icon="p.value==='INGRESO'?'south_west':'north_east'" :label="p.value==='INGRESO'?'INGRESO':'GASTO'"/></q-td></template>
@@ -39,11 +41,11 @@
     <q-card v-show="tab==='ventas'" flat bordered>
       <q-card-section class="row q-col-gutter-sm q-pa-sm">
         <q-input v-model="search" dense outlined debounce="300" clearable placeholder="Buscar número, cliente, vendedor o estado" class="col-12 col-md-4" @update:model-value="load"><template #prepend><q-icon name="search"/></template></q-input>
-        <q-select v-if="!mio" v-model="carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" class="col-6 col-md-2" @update:model-value="load"/>
+        <q-select v-if="!mio" :model-value="carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" class="col-6 col-md-2" @update:model-value="v=>proxy.$router.push(v?`/ventas/${v}`:'/ventas')"/>
         <q-select v-model="user" :options="summary.usuarios" option-label="name" dense outlined clearable label="Vendedor" class="col-6 col-md-2" @update:model-value="load"/>
         <q-select v-model="payment" :options="['EFECTIVO','QR','COMBINADO']" dense outlined clearable label="Pago" class="col-6 col-md-2" @update:model-value="load"/>
         <q-input v-model="from" dense outlined clearable type="date" label="Desde" class="col-6 col-md-2" @update:model-value="byDate"/><q-input v-model="to" dense outlined clearable type="date" label="Hasta" class="col-6 col-md-2" @update:model-value="byDate"/>
-        <div class="col-auto self-center"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
+        <div class="col-auto self-center"><q-btn v-if="caja" dense :flat="!turno" :unelevated="turno" no-caps color="positive" icon="lock_open" label="Turno" @click="setTurno"/><q-btn dense flat no-caps color="primary" icon="today" label="Hoy" @click="setToday"/><q-btn dense flat no-caps color="primary" icon="history" label="Ayer" @click="setYesterday"/><q-btn dense flat no-caps color="grey-8" icon="event_repeat" label="Todo" @click="clearDates"/></div>
       </q-card-section>
       <q-table dense flat :rows="rows" :columns="columns" row-key="id" :loading="loading" v-model:pagination="pagination" :rows-per-page-options="[50,100,200]" @request="onRequest">
         <template #body-cell-ticket="p"><q-td :props="p"><b class="text-secondary">#{{p.value}}</b><CarritoChip v-if="!mio" :id="p.row.carrito" :nombre="p.row.carrito_nombre" class="q-ml-xs"/><div class="text-caption text-grey-7">{{p.row.numero}}</div></q-td></template>
@@ -92,16 +94,19 @@
 </template>
 
 <script setup>
-import {computed,getCurrentInstance,reactive,ref} from 'vue'
+import {computed,getCurrentInstance,reactive,ref,watch} from 'vue'
 import {printKitchen,printSale} from '../../addons/ventaPrint'
-import {carritoLabel,carritoOptions,misCarritos} from '../../addons/carrito'
+import {buscarCarrito,carritoLabel,carritoOptions,misCarritos,temaCarrito} from '../../addons/carrito'
 import CarritoChip from '../../components/CarritoChip.vue'
+import CarritoLogo from '../../components/CarritoLogo.vue'
 import CajaPanel from '../../components/CajaPanel.vue'
 // Con la caja abierta la pantalla muestra su turno; si no, las ventas de hoy; limpiando las fechas se ve todo el historial.
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+const today=(dias=0)=>{const d=new Date();d.setDate(d.getDate()-dias);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const {proxy}=getCurrentInstance(),rows=ref([]),loading=ref(false),search=ref(''),from=ref(today()),to=ref(today()),user=ref(null),payment=ref(null),dialog=ref(false),selected=reactive({}),summary=reactive({efectivo:0,qr:0,total:0,descuento:0,cantidad:0,usuarios:[]})
 // El backend ya filtra los carritos del usuario; con varios se elige uno o se ven todos. `mio`: el único que tiene.
-const mio=computed(()=>misCarritos().length===1?misCarritos()[0]:null),asignados=computed(()=>!!proxy.$store.user.carritos?.length),carrito=ref(null)
+// El carrito filtrado va en la ruta (/ventas/2), así el menú lateral abre las ventas de cada carrito.
+const mio=computed(()=>misCarritos().length===1?misCarritos()[0]:null),asignados=computed(()=>!!proxy.$store.user.carritos?.length),carrito=computed(()=>buscarCarrito(proxy.$route.params.carrito)?.id||null),actual=computed(()=>buscarCarrito(carrito.value))
+watch(carrito,()=>{if(proxy.$route.path.startsWith('/ventas')&&!proxy.$route.path.startsWith('/ventas/nueva'))load()})
 const pagination=ref({page:1,rowsPerPage:50,rowsNumber:0}),money=v=>Number(v||0).toFixed(2),can=p=>proxy.$store.hasPermission(p),maxItems=4
 const cards=computed(()=>[{label:'Total vendido',value:summary.total,money:true,icon:'trending_up',color:'#9f2321'},{label:`Pedidos · QR Bs ${money(summary.qr)}`,value:summary.cantidad,money:false,icon:'receipt_long',color:'#e9682f'},{label:'Otros ingresos',value:summary.ingresos,money:true,icon:'south_west',color:'#2e7d32'},{label:'Gastos',value:summary.egresos,money:true,icon:'north_east',color:'#c62828'},{label:'Neto (ventas + ingresos − gastos)',value:summary.neto,money:true,icon:'account_balance',color:'#6d4c41',strong:true},{label:'Efectivo en caja',value:summary.caja_efectivo,money:true,icon:'savings',color:'#f6a204',strong:true}])
 // ── Ingresos y gastos de caja ──
@@ -126,6 +131,7 @@ function byDate(){turno.value=false;load()}
 // Sólo recarga la lista cuando la caja cambia (primera carga, apertura o cierre).
 function cajaLista(){const id=caja.value?.id||null;if(id===cajaVista)return;cajaVista=id;if(id)setTurno();else setToday()}
 function setToday(){turno.value=false;from.value=to.value=today();load()}
+function setYesterday(){turno.value=false;from.value=to.value=today(1);load()}
 function clearDates(){turno.value=false;from.value=to.value='';load()}
 function formatDate(v){return v?new Date(v).toLocaleString('es-BO'):''}function load(){onRequest({pagination:{...pagination.value,page:1}});loadMovs()}function loadSummary(){proxy.$axios.get('/ventas-resumen',{params:params()}).then(r=>Object.assign(summary,r.data))}
 function onRequest({pagination:p}){loading.value=true;proxy.$axios.get('/ventas',{params:{...params(),page:p.page,per_page:p.rowsPerPage}}).then(r=>{rows.value=r.data.data;pagination.value={...p,rowsNumber:r.data.total};loadSummary()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar las ventas')).finally(()=>loading.value=false)}
@@ -136,4 +142,5 @@ function changeConsumo(row){const tipo=row.tipo_consumo==='LLEVAR'?'MESA':'LLEVA
 function cancel(row){proxy.$alert.dialog(`¿Anular la venta ${row.numero}?`,'El pedido también sale de la pantalla de cocina.').onOk(()=>proxy.$axios.put(`/ventas/${row.id}/anular`).then(()=>{proxy.$alert.success('Venta anulada');load()}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo anular')))}
 </script>
 
-<style scoped>.summary-card{border-radius:10px}.summary-card--strong{border-color:#e9682f;background:#fffaf5}.venta-productos{font-size:11px;line-height:13px;max-width:260px}</style>
+<style scoped>.summary-card{border-radius:10px}.summary-card--strong{border-color:#e9682f;background:#fffaf5}.venta-productos{font-size:11px;line-height:13px;max-width:260px}
+.ventas-head{background:#fff;border-radius:12px;border:1px solid #e6e0da;border-left:8px solid var(--c);padding:6px 8px}.ventas-tab{display:inline-flex;align-items:center;min-height:38px;padding:2px 6px;border-radius:8px;border:2px solid #e0d6ce;background:#fff;color:#3b2320;font-weight:700;font-size:12px;text-decoration:none}.ventas-tab--on{border-color:#1d1d1d}</style>

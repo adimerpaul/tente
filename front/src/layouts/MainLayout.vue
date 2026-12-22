@@ -70,18 +70,19 @@
             <img src="/logo-tente-blanco.png" :alt="companyName" />
           </div>
 
-          <!-- Un recuadro por carrito: el logo abre la venta y debajo van sus accesos a vender y cocina -->
-          <div v-if="canSell || canCook" class="drawer-carritos">
+          <!-- Un recuadro por carrito: el logo abre la venta y debajo van sus accesos a vender, cocina y sus ventas -->
+          <div v-if="canSell || canCook || canSeeSales" class="drawer-carritos">
             <div v-for="c in carritosActivos" :key="c.id" class="drawer-carrito" :class="{ 'drawer-carrito--active': carritoRuta === c.id }" :style="{ '--c': c.color, '--c2': c.color_secundario, '--sobre-c2': textoSobre(c.color_secundario) }">
-              <router-link :to="canSell ? `/ventas/nueva/${c.id}` : `/cocina/${c.id}`" class="drawer-carrito__logo" :aria-label="`${canSell ? 'Vender en' : 'Cocina de'} ${c.nombre}`">
+              <router-link :to="canSell ? `/ventas/nueva/${c.id}` : canCook ? `/cocina/${c.id}` : `/ventas/${c.id}`" class="drawer-carrito__logo" :aria-label="`${canSell ? 'Vender en' : canCook ? 'Cocina de' : 'Ventas de'} ${c.nombre}`">
                 <CarritoLogo :carrito="c" ancho="100%" alto="40px" />
                 <q-badge v-if="canSell && $store.pendingIn(c.id)" floating rounded color="negative" :label="$store.pendingIn(c.id)" />
                 <span class="drawer-carrito__nombre">{{ c.nombre }}</span>
-                <q-tooltip>{{ canSell ? 'Vender en' : 'Cocina de' }} {{ c.nombre }}</q-tooltip>
+                <q-tooltip>{{ canSell ? 'Vender en' : canCook ? 'Cocina de' : 'Ventas de' }} {{ c.nombre }}</q-tooltip>
               </router-link>
               <div class="drawer-carrito__accesos">
                 <router-link v-if="canSell" :to="`/ventas/nueva/${c.id}`" active-class="activo" :aria-label="`Vender en ${c.nombre}`"><q-icon name="point_of_sale" size="18px" /><q-tooltip>Vender en {{ c.nombre }}</q-tooltip></router-link>
                 <router-link v-if="canCook" :to="`/cocina/${c.id}`" active-class="activo" :aria-label="`Cocina de ${c.nombre}`"><q-icon name="soup_kitchen" size="18px" /><q-tooltip>Cocina de {{ c.nombre }}</q-tooltip></router-link>
+                <router-link v-if="canSeeSales" :to="`/ventas/${c.id}`" active-class="activo" :aria-label="`Ventas de ${c.nombre}`"><q-icon name="receipt_long" size="18px" /><q-tooltip>Ventas de {{ c.nombre }}</q-tooltip></router-link>
               </div>
             </div>
           </div>
@@ -190,7 +191,7 @@ function avisoCocina (data) {
 
 // ── Carritos del usuario: iconos para vender y cocina en el menú ──
 const carritosActivos = computed(carritosVenta)
-const canSell = computed(() => proxy.$store.hasPermission('Crear Ventas')), canCook = computed(() => proxy.$store.hasPermission('Ver Cocina'))
+const canSell = computed(() => proxy.$store.hasPermission('Crear Ventas')), canCook = computed(() => proxy.$store.hasPermission('Ver Cocina')), canSeeSales = computed(() => proxy.$store.hasPermission('Ver Ventas'))
 const carritoRuta = computed(() => Number(proxy.$route.params.carrito) || null)
 
 const leftDrawerOpen = ref(false)

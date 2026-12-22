@@ -24,6 +24,11 @@
     <q-dialog v-model="closeDialog"><q-card v-if="caja" style="width:460px;max-width:95vw"><q-form @submit="cerrar">
       <q-card-section class="row items-center q-py-sm bg-secondary text-white"><q-icon name="lock" size="22px" class="q-mr-sm"/><div><div class="text-subtitle1 text-weight-bold">Cerrar caja {{caja.numero}}</div><div class="text-caption">Abierta {{fecha(caja.fecha_apertura)}}</div></div><q-space/><q-btn flat round dense icon="close" v-close-popup/></q-card-section>
       <q-card-section class="q-gutter-y-sm">
+        <!-- Lo primero que se mira al cerrar: cuánto se vendió en efectivo y cuánto por QR (todos los carritos) -->
+        <div class="row q-col-gutter-sm">
+          <div class="col-6"><div class="cobro cobro--efectivo"><q-icon name="payments" size="22px"/><div><div class="text-caption">Ventas en efectivo</div><div class="cobro__monto">Bs {{money(caja.ventas_efectivo)}}</div></div></div></div>
+          <div class="col-6"><div class="cobro cobro--qr"><q-icon name="qr_code_2" size="22px"/><div><div class="text-caption">Ventas por QR</div><div class="cobro__monto">Bs {{money(caja.ventas_qr)}}</div></div></div></div>
+        </div>
         <div class="arqueo">
           <div class="row"><span>Monto inicial</span><q-space/>Bs {{money(caja.monto_apertura)}}</div>
           <div class="row"><span>+ Ventas en efectivo</span><q-space/>Bs {{money(caja.ventas_efectivo)}}</div>
@@ -75,4 +80,5 @@ defineExpose({load})
 <style scoped>
 .caja{border-radius:10px}.caja--abierta{border-color:#a5d6a7;background:#f4fbf4}.caja--cerrada{border-color:#ef9a9a;background:#fff5f5}
 .ultima{background:#fdf0e7;border-radius:8px;padding:8px 10px}.arqueo{background:#fffaf5;border:1px solid #f1d9c8;border-radius:8px;padding:8px 10px;line-height:1.7}.arqueo__total{font-weight:800;color:#9f2321;border-top:2px dashed #f1d9c8;margin-top:4px;padding-top:4px}
+.cobro{display:flex;align-items:center;gap:8px;border-radius:8px;padding:8px 10px;color:#fff}.cobro--efectivo{background:#2e7d32}.cobro--qr{background:#1565c0}.cobro__monto{font-size:18px;font-weight:800;line-height:1.2}
 </style>

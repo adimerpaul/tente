@@ -9,7 +9,7 @@ const routes = [
     children: [
       { path: '', component: () => import('pages/IndexPage.vue') },
       { path: 'ventas/nueva/:carrito?', component: () => import('pages/ventas/NuevaPage.vue') },
-      { path: 'ventas', component: () => import('pages/ventas/IndexPage.vue') },
+      { path: 'ventas/:carrito(\\d+)?', component: () => import('pages/ventas/IndexPage.vue') },
       { path: 'cajas', component: () => import('pages/cajas/IndexPage.vue') },
       { path: 'cocina/:carrito?', component: () => import('pages/cocina/IndexPage.vue') },
       { path: 'clientes', component: () => import('pages/clientes/IndexPage.vue') },
