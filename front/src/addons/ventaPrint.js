@@ -54,7 +54,7 @@ export function printKitchen (sale) {
 
 /** Reporte de cierre de caja: arqueo, platos vendidos e ingresos/gastos del turno. */
 export function printCierre (caja) {
-  const company = companyData()
+  const local = caja.carrito ? negocio(caja, companyData()) : { nombre: companyData().nombre_empresa || 'Tenté', logo: '' }
   const row = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="right">${money(value)}</td></tr>`
   const date = value => new Date(value).toLocaleString('es-BO')
   const difference = Number(caja.diferencia)
@@ -62,7 +62,7 @@ export function printCierre (caja) {
   const movs = (caja.movimientos || []).map(m => row(`${m.tipo === 'INGRESO' ? '+' : '-'} ${m.concepto} (${m.tipo_pago})`, m.monto)).join('')
   const notes = [caja.observacion_apertura, caja.observacion_cierre].filter(Boolean)
   const element = document.createElement('div')
-  element.innerHTML = `<div class="ticket"><div class="center"><b>${esc(company.nombre_empresa || 'Tenté')}</b></div><h2>${caja.fecha_cierre ? 'CIERRE DE CAJA' : 'CAJA ABIERTA'}</h2><div class="center"><b>${esc(caja.numero)}</b></div><div class="line"></div>
+  element.innerHTML = `<div class="ticket">${logoImg(local)}<div class="center"><b>${esc(local.nombre)}</b></div><h2>${caja.fecha_cierre ? 'CIERRE DE CAJA' : 'CAJA ABIERTA'}</h2><div class="center"><b>${esc(caja.numero)}</b></div><div class="line"></div>
   <div>Apertura: ${date(caja.fecha_apertura)}<br>Abrió: ${esc(caja.usuario_apertura)}${caja.fecha_cierre ? `<br>Cierre: ${date(caja.fecha_cierre)}<br>Cerró: ${esc(caja.usuario_cierre)}` : ''}</div><div class="line"></div>
   <table>${row(`Total vendido (${caja.ventas_cantidad} pedidos)`, caja.ventas_total, 'bold')}${row('Cobrado por QR', caja.ventas_qr)}${row('Cobrado en efectivo', caja.ventas_efectivo)}</table><div class="line"></div>
   <table>${row('Monto inicial', caja.monto_apertura)}${row('+ Ventas en efectivo', caja.ventas_efectivo)}${row('+ Ingresos en efectivo', caja.ingresos_efectivo)}${row('- Gastos en efectivo', caja.egresos_efectivo)}${row('EFECTIVO ESPERADO', caja.monto_esperado, 'bold')}

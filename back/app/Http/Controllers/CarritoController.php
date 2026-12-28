@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Caja;
 use App\Models\Carrito;
 use App\Models\Movimiento;
 use App\Models\Producto;
@@ -64,8 +65,8 @@ class CarritoController extends Controller
     {
         $this->requirePermission($request);
         abort_if($carrito->id === Carrito::PRINCIPAL, 422, 'El carrito principal no se puede eliminar');
-        abort_if(Venta::where('carrito', $carrito->id)->exists() || Movimiento::where('carrito', $carrito->id)->exists(), 422,
-            'El carrito tiene ventas o movimientos: desactívalo en lugar de eliminarlo');
+        abort_if(Venta::where('carrito', $carrito->id)->exists() || Movimiento::where('carrito', $carrito->id)->exists() || Caja::where('carrito', $carrito->id)->exists(), 422,
+            'El carrito tiene ventas, movimientos o cajas: desactívalo en lugar de eliminarlo');
         // Un usuario que se quedara sin carritos pasaría a tenerlos todos.
         abort_if($carrito->usuarios()->exists(), 422, 'El carrito tiene usuarios asignados: quítaselo primero');
         DB::transaction(function () use ($carrito) {

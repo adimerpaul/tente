@@ -78,9 +78,10 @@ class MovimientoController extends Controller
         };
         abort_if(abs(($cash + $qr) - $monto) > 0.009, 422, 'Los montos de efectivo y QR deben sumar el monto');
 
-        // Con la caja abierta entra en su cierre; sin caja (un gasto de día) queda sólo en los reportes.
+        // Entra en el cierre de la caja que el usuario tiene abierta en ese carrito. Sin caja (un gasto de día)
+        // o sin carrito (de todo el local) queda sólo en los reportes.
         $movimiento = DB::transaction(fn () => Movimiento::create([
-            'caja_id' => Caja::actual(lock: true)?->id,
+            'caja_id' => Caja::actual($request->user()->id, $carritoId ? (int) $carritoId : null, lock: true)?->id,
             'carrito' => $carritoId,
             'carrito_nombre' => $carritoId ? CarritoModel::find($carritoId)?->nombre : null,
             'user_id' => $request->user()->id,
@@ -126,6 +127,9 @@ class MovimientoController extends Controller
         }
         if ($cajaId = $request->integer('caja_id')) {
             $query->where('caja_id', $cajaId);
+        }
+        if ($request->boolean('turno')) {
+            $query->whereIn('caja_id', Caja::delTurno($request)->pluck('id'));
         }
 
         return $query;

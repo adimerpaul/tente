@@ -72,7 +72,7 @@ Se usan **roles de spatie** con permisos (`role_has_permissions`); un usuario ti
 - `VentaController@store`: el precio **siempre** es el del producto (no se envía), cantidades enteras, el producto debe estar `disponible`. `tipo_pago` ∈ `EFECTIVO | QR | COMBINADO` con `monto_efectivo + monto_qr == total`. El descuento de cabecera se prorratea por línea.
 - **Snapshots**: la venta guarda `usuario_nombre`, `cliente_nombre`, `cliente_documento`; el detalle guarda `codigo`, `nombre`, `categoria`, `foto`, `precio_venta`. Reportes y dashboard se calculan sobre esos snapshots, nunca con joins a `users`/`productos`/`clientes`.
 - En `ventas/NuevaPage.vue` el cliente es un único `q-select` que busca por nombre mientras se escribe. Sin `cliente_id`, el backend busca un cliente con el `cliente_nombre` escrito y, si no existe, lo registra (sólo el nombre). El campo arranca en `SIN NOMBRE` (`emptyCart` del store) para cobrar sin escribir nada; se borra con la X o escribiendo encima. Sin nombre se usa el genérico.
-- `ticket` = número de pedido del turno de caja **por carrito** (se reinicia con cada caja, no a medianoche); `numero` = `V-00000001` a partir del id, generado después del insert.
+- `ticket` = número de pedido del turno de caja **por carrito** (se reinicia al cerrar las cajas, no a medianoche); `numero` = `V-00000001` a partir del id, generado después del insert.
 - `tipo_consumo` ∈ `LLEVAR | MESA` ("para comer aquí"), por defecto `LLEVAR`; la caja tiene un selector. `PUT /ventas/{id}/consumo` (`Crear Ventas` o `Actualizar Pedidos`) cambia sólo ese campo en una venta `COMPLETADA` y avisa por socket (`CONSUMO`); en `ventas/IndexPage.vue` se cambia tocando la etiqueta, desde el menú de acciones o en el detalle. Los chips de categoría usan `src/addons/categoriaIcon.js` (icono por palabra clave). Cada línea puede llevar `observacion` ("SIN CEBOLLA").
 - `estado` ∈ `COMPLETADA | ANULADA` (lo económico; reportes y dashboard filtran por `COMPLETADA`). Anular no toca nada más (no hay stock).
 
@@ -90,15 +90,17 @@ Tabla `carritos` (modelo `Carrito`): `nombre`, `eslogan`, `color`, `color_secund
 
 ## Caja (apertura y cierre)
 
-Hay **una sola caja** para todo el local, compartida por todos los carritos: el cierre suma lo de todos. Tabla `cajas` (modelo `Caja`, `CajaController`): `estado` ∈ `ABIERTA | CERRADA`, y `abierta` (1 o NULL, única) impide dos abiertas a la vez. El turno cruza la medianoche (≈22:00 → 02:00), por eso `ventas.caja_id` y `movimientos.caja_id` definen el turno, no la fecha; para el mes cuenta `fecha_apertura`.
+**Una caja por usuario y por carrito**: cada quien abre y cierra la suya en cada carrito; cerrar Tenté no toca Ricoza ni la caja de otro vendedor. Tabla `cajas` (modelo `Caja`, `CajaController`): `carrito` + snapshot `carrito_nombre`, `user_apertura_id` (dueño), `estado` ∈ `ABIERTA | CERRADA`, y `abierta` (1 o NULL), única junto a carrito y dueño. `carrito` null = caja anterior al cambio, de todo el local: si quedó abierta vale para todos hasta cerrarla (`Caja::actual`), y mientras tanto no se abren otras. El turno cruza la medianoche (≈22:00 → 02:00), por eso `ventas.caja_id` y `movimientos.caja_id` definen el turno, no la fecha; para el mes cuenta `fecha_apertura`.
 
-- Sin caja abierta `POST /ventas` responde 422 ("No tienes tu caja abierta…"). Un ingreso/gasto sí se puede registrar sin caja: queda con `caja_id` null, sale en reportes pero en ningún cierre.
+- Sin caja propia abierta en el carrito de los platos, `POST /ventas` responde 422 ("No tienes tu caja abierta en …"). Un ingreso/gasto entra en la caja del usuario en el `carrito` indicado; sin caja, o "de todo el local" (sin carrito), queda con `caja_id` null, sale en reportes pero en ningún cierre.
 - Cierre: `monto_esperado = monto_apertura + ventas en efectivo + ingresos en efectivo − gastos en efectivo`; `diferencia = monto_cierre − monto_esperado`. Los totales se congelan al cerrar: anular después una venta no cambia el cierre.
-- Venta, movimiento y cierre toman `Caja::actual(lock: true)` dentro de la transacción para no cruzarse.
-- Permisos (grupo `Caja`): `Abrir Caja`, `Cerrar Caja` (también Vendedor), `Ver Cierres de Caja`. Rutas: `GET /caja` (abierta + último cierre), `POST /cajas`, `PUT /cajas/{id}/cerrar`, `GET /cajas?mes=YYYY-MM`, `GET /cajas/{id}`, `/cajas-exportar/excel|pdf`.
-- Front: `components/CajaPanel.vue` (aviso, abrir, cerrar) en `ventas/IndexPage.vue` y `ventas/NuevaPage.vue`; historial mensual en `cajas/IndexPage.vue`; ticket con `printCierre`. Con caja abierta el listado de ventas filtra por turno (`caja_id`) y el efectivo en caja incluye el monto inicial (salvo al filtrar por carrito, porque el monto inicial es de la caja única).
-- La app móvil no abre ni cierra caja: sólo vende si ya está abierta.
-- Los tests abren una caja en `setUp`.
+- Venta, movimiento y cierre bloquean la fila de la caja (`Caja::actual($userId, $carrito, lock: true)`) dentro de la transacción para no cruzarse.
+- El `ticket` (`Caja::siguienteTicket`) es uno solo por carrito aunque haya varias cajas abiertas a la vez, para no repetir número en cocina; vuelve a 1 cuando se cerraron todas las del carrito.
+- Quien tiene `Ver Cierres de Caja` supervisa: ve en el turno las cajas abiertas de todos (en sus carritos) y, con `Cerrar Caja`, puede cerrar la de otro desde `/cajas`. Los demás sólo la suya.
+- Permisos (grupo `Caja`): `Abrir Caja`, `Cerrar Caja` (también Vendedor), `Ver Cierres de Caja`. Rutas: `GET /caja?carrito=ID` (la propia abierta + su último cierre + `turno`: ids de las abiertas que puede ver), `POST /cajas` (`carrito`), `PUT /cajas/{id}/cerrar`, `GET /cajas?mes=YYYY-MM&carrito=ID`, `GET /cajas/{id}`, `/cajas-exportar/excel|pdf`.
+- Front: `components/CajaPanel.vue` (aviso y abrir, uno por carrito) en `ventas/IndexPage.vue` y `ventas/NuevaPage.vue`; `components/CajaCerrar.vue` (diálogo de cierre), también en `cajas/IndexPage.vue`; historial mensual en `cajas/IndexPage.vue`; ticket con `printCierre`. Con caja abierta el listado de ventas filtra por turno (`?turno=1`, `Caja::delTurno`) y el efectivo en caja incluye el monto inicial de esas cajas.
+- La app móvil no abre ni cierra caja: sólo vende si ese usuario ya abrió la suya en la web.
+- Los tests abren una caja de todo el local en `setUp`; los que prueban la caja la borran y abren las suyas.
 
 ## Ingresos y gastos de caja
 

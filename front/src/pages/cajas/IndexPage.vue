@@ -1,8 +1,9 @@
 <template>
   <q-page class="q-pa-sm">
     <div class="row items-center q-mb-sm q-col-gutter-sm">
-      <div class="col-12 col-md"><div class="text-subtitle1 text-weight-bold">Cierres de caja</div><div class="text-caption text-grey-7">Cada turno cuenta en el mes en que se abrió · los totales suman sólo cajas cerradas · montos en Bs</div></div>
+      <div class="col-12 col-md"><div class="text-subtitle1 text-weight-bold">Cierres de caja</div><div class="text-caption text-grey-7">Una caja por vendedor en cada carrito · cada turno cuenta en el mes en que se abrió · los totales suman sólo cajas cerradas · montos en Bs</div></div>
       <div class="col-12 col-md-auto row items-center q-gutter-xs">
+        <q-select v-if="variosCarritos()" v-model="carrito" :options="carritoOptions()" emit-value map-options dense outlined label="Carrito" style="width:170px" @update:model-value="load"/>
         <q-btn dense flat round icon="chevron_left" color="primary" aria-label="Mes anterior" @click="mover(-1)"/>
         <q-input :model-value="mes" dense outlined type="month" style="width:170px" @update:model-value="v=>{if(v){mes=v;load()}}"/>
         <q-btn dense flat round icon="chevron_right" color="primary" aria-label="Mes siguiente" :disable="mes>=esteMes()" @click="mover(1)"/>
@@ -21,17 +22,17 @@
 
     <q-card flat bordered>
       <q-table dense flat :rows="data.cajas" :columns="columns" row-key="id" :loading="loading" :rows-per-page-options="[0]" hide-pagination no-data-label="No hubo cajas en este mes" class="cierres" @row-click="(e,row)=>ver(row)">
-        <template #body-cell-numero="p"><q-td :props="p"><b class="text-secondary">{{p.value}}</b><div><q-badge :color="p.row.estado==='ABIERTA'?'positive':'blue-grey'" :label="p.row.estado"/></div></q-td></template>
+        <template #body-cell-numero="p"><q-td :props="p"><b class="text-secondary">{{p.value}}</b> <CarritoChip v-if="p.row.carrito" :id="p.row.carrito" :nombre="p.row.carrito_nombre||''"/><span v-else class="text-caption text-grey-7">Todo el local</span><div><q-badge :color="p.row.estado==='ABIERTA'?'positive':'blue-grey'" :label="p.row.estado"/></div></q-td></template>
         <template #body-cell-apertura="p"><q-td :props="p">{{fecha(p.row.fecha_apertura)}}<div class="text-caption text-grey-7">{{p.row.usuario_apertura}}</div></q-td></template>
         <template #body-cell-cierre="p"><q-td :props="p"><template v-if="p.row.fecha_cierre">{{fecha(p.row.fecha_cierre)}}<div class="text-caption text-grey-7">{{p.row.usuario_cierre}} · {{duracion(p.row)}}</div></template><span v-else class="text-grey-6">En curso</span></q-td></template>
         <template #body-cell-vendido="p"><q-td :props="p"><b>Bs {{money(p.row.ventas_total)}}</b><div class="text-caption text-grey-7">{{p.row.ventas_cantidad}} pedidos</div></q-td></template>
         <template #body-cell-diferencia="p"><q-td :props="p"><q-chip v-if="p.row.diferencia!==null" dense square :color="dif(p.row).color" text-color="white" :icon="dif(p.row).icon" :label="dif(p.row).label"/></q-td></template>
-        <template #body-cell-actions="p"><q-td :props="p"><q-btn dense flat round size="sm" color="primary" icon="visibility" @click.stop="ver(p.row)"><q-tooltip>Ver reporte</q-tooltip></q-btn></q-td></template>
+        <template #body-cell-actions="p"><q-td :props="p"><q-btn dense flat round size="sm" color="primary" icon="visibility" @click.stop="ver(p.row)"><q-tooltip>Ver reporte</q-tooltip></q-btn><q-btn v-if="p.row.estado==='ABIERTA'&&proxy.$store.hasPermission('Cerrar Caja')" dense flat round size="sm" color="negative" icon="lock" aria-label="Cerrar caja" @click.stop="cierre.open(p.row)"><q-tooltip>Cerrar la caja de {{p.row.usuario_apertura}}</q-tooltip></q-btn></q-td></template>
       </q-table>
     </q-card>
 
     <q-dialog v-model="dialog"><q-card v-if="sel" style="width:760px;max-width:96vw">
-      <q-card-section class="row items-center q-py-sm bg-secondary text-white"><div><div class="text-subtitle1 text-weight-bold">Caja {{sel.numero}} · {{sel.estado}}</div><div class="text-caption">Abrió {{sel.usuario_apertura}} · {{fecha(sel.fecha_apertura)}}</div><div v-if="sel.fecha_cierre" class="text-caption">Cerró {{sel.usuario_cierre}} · {{fecha(sel.fecha_cierre)}} ({{duracion(sel)}})</div></div><q-space/><q-btn flat round dense icon="print" aria-label="Imprimir" @click="printCierre(sel)"/><q-btn flat round dense icon="close" aria-label="Cerrar" v-close-popup/></q-card-section>
+      <q-card-section class="row items-center q-py-sm bg-secondary text-white"><div><div class="text-subtitle1 text-weight-bold">{{sel.carrito_nombre||'Todo el local'}} · Caja {{sel.numero}} · {{sel.estado}}</div><div class="text-caption">Abrió {{sel.usuario_apertura}} · {{fecha(sel.fecha_apertura)}}</div><div v-if="sel.fecha_cierre" class="text-caption">Cerró {{sel.usuario_cierre}} · {{fecha(sel.fecha_cierre)}} ({{duracion(sel)}})</div></div><q-space/><q-btn flat round dense icon="print" aria-label="Imprimir" @click="printCierre(sel)"/><q-btn flat round dense icon="close" aria-label="Cerrar" v-close-popup/></q-card-section>
       <q-card-section class="row q-col-gutter-md q-pa-sm scroll" style="max-height:75vh">
         <div class="col-12 col-sm-6"><div class="card-title q-mb-xs">Arqueo de efectivo</div>
           <div class="arqueo"><div v-for="l in arqueo" :key="l[0]" class="row" :class="l[2]"><span>{{l[0]}}</span><q-space/>Bs {{money(l[1])}}</div></div>
@@ -44,6 +45,7 @@
         </div>
       </q-card-section>
     </q-card></q-dialog>
+    <CajaCerrar ref="cierre" @closed="load" @failed="load"/>
   </q-page>
 </template>
 
@@ -51,10 +53,13 @@
 import { computed, getCurrentInstance, reactive, ref } from 'vue'
 import VueApexCharts from 'vue3-apexcharts'
 import { printCierre } from '../../addons/ventaPrint'
+import { carritoOptions, variosCarritos } from '../../addons/carrito'
+import CajaCerrar from '../../components/CajaCerrar.vue'
+import CarritoChip from '../../components/CarritoChip.vue'
 const apexchart=VueApexCharts
 const { proxy }=getCurrentInstance()
 const ym=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`,esteMes=()=>ym(new Date())
-const mes=ref(esteMes()),loading=ref(false),downloading=ref(null),dialog=ref(false),sel=ref(null),data=reactive({cajas:[],resumen:{}})
+const mes=ref(esteMes()),carrito=ref(null),cierre=ref(null),loading=ref(false),downloading=ref(null),dialog=ref(false),sel=ref(null),data=reactive({cajas:[],resumen:{}})
 const money=v=>Number(v||0).toLocaleString('es-BO',{minimumFractionDigits:2,maximumFractionDigits:2}),fecha=v=>v?new Date(v).toLocaleString('es-BO',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):''
 const duracion=c=>{const m=Math.max(Math.round((new Date(c.fecha_cierre)-new Date(c.fecha_apertura))/60000),0);return `${Math.floor(m/60)} h ${m%60} min`}
 const dif=c=>{const d=Number(c.diferencia);return d===0?{color:'positive',icon:'check',label:'Cuadra'}:d<0?{color:'negative',icon:'south',label:`Falta ${money(-d)}`}:{color:'orange-9',icon:'north',label:`Sobra ${money(d)}`}}
@@ -74,13 +79,13 @@ const chartSeries=computed(()=>[{name:'Vendido',data:turnos.value.map(c=>Number(
 const chartOptions=computed(()=>({chart:{toolbar:{show:false},fontFamily:'Roboto, sans-serif',animations:{speed:400},events:{dataPointSelection:(e,ctx,o)=>ver(turnos.value[o.dataPointIndex])}},colors:['#e9682f'],dataLabels:{enabled:false},legend:{show:false},grid:{borderColor:'#eef1f4',padding:{top:0,right:6,bottom:0,left:6}},
   plotOptions:{bar:{borderRadius:4,borderRadiusApplication:'end',columnWidth:turnos.value.length<6?`${turnos.value.length*8}%`:'60%'}},
   xaxis:{categories:turnos.value.map(c=>new Date(c.fecha_apertura).toLocaleDateString('es-BO',{day:'2-digit',month:'2-digit'})),tickPlacement:'on',labels:{style:{fontSize:'10px',colors:'#666'}},axisTicks:{show:false}},yaxis:{labels:{formatter:v=>Math.round(v).toLocaleString('es-BO'),style:{fontSize:'10px',colors:'#666'}}},
-  tooltip:{theme:'light',x:{formatter:(v,o)=>{const c=turnos.value[o?.dataPointIndex];return c?`${c.numero} · ${fecha(c.fecha_apertura)}`:v}},y:{formatter:v=>`Bs ${money(v)}`}}}))
+  tooltip:{theme:'light',x:{formatter:(v,o)=>{const c=turnos.value[o?.dataPointIndex];return c?`${c.numero} · ${c.carrito_nombre||'Todo el local'} · ${c.usuario_apertura} · ${fecha(c.fecha_apertura)}`:v}},y:{formatter:v=>`Bs ${money(v)}`}}}))
 const bs=v=>v===null?'—':money(v)
 const columns=[{name:'actions',label:'',align:'left'},{name:'numero',label:'Caja',field:'numero',align:'left'},{name:'apertura',label:'Apertura',align:'left'},{name:'cierre',label:'Cierre',align:'left'},{name:'inicial',label:'Inicial',field:'monto_apertura',format:bs,align:'right'},{name:'vendido',label:'Vendido',align:'right'},{name:'efectivo',label:'Efectivo',field:'ventas_efectivo',format:bs,align:'right'},{name:'qr',label:'QR',field:'ventas_qr',format:bs,align:'right'},{name:'gastos',label:'Gastos ef.',field:'egresos_efectivo',format:bs,align:'right'},{name:'esperado',label:'Esperado',field:'monto_esperado',format:bs,align:'right'},{name:'entregado',label:'Entregado',field:'monto_cierre',format:bs,align:'right',classes:'text-weight-bold'},{name:'diferencia',label:'Diferencia',align:'center'}]
 function mover(n){const [a,m]=mes.value.split('-').map(Number);mes.value=ym(new Date(a,m-1+n,1));load()}
-function load(){const pedido=mes.value;loading.value=true;proxy.$axios.get('/cajas',{params:{mes:pedido}}).then(res=>{if(pedido===mes.value)Object.assign(data,res.data)}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los cierres')).finally(()=>loading.value=false)}
+function load(){const pedido=mes.value,negocio=carrito.value;loading.value=true;proxy.$axios.get('/cajas',{params:{mes:pedido,carrito:negocio}}).then(res=>{if(pedido===mes.value&&negocio===carrito.value)Object.assign(data,res.data)}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudieron cargar los cierres')).finally(()=>loading.value=false)}
 function ver(row){if(!row)return;proxy.$axios.get(`/cajas/${row.id}`).then(res=>{sel.value=res.data;dialog.value=true}).catch(e=>proxy.$alert.error(e.response?.data?.message||'No se pudo abrir el cierre'))}
-async function download(type){downloading.value=type;try{const res=await proxy.$axios.get(`/cajas-exportar/${type}`,{params:{mes:mes.value},responseType:'blob'});const url=URL.createObjectURL(res.data),a=document.createElement('a');a.href=url;a.download=`cierres_caja_${mes.value}.${type==='excel'?'xlsx':'pdf'}`;a.click();URL.revokeObjectURL(url)}catch{proxy.$alert.error('No se pudo exportar el reporte')}finally{downloading.value=null}}
+async function download(type){downloading.value=type;try{const res=await proxy.$axios.get(`/cajas-exportar/${type}`,{params:{mes:mes.value,carrito:carrito.value},responseType:'blob'});const url=URL.createObjectURL(res.data),a=document.createElement('a');a.href=url;a.download=`cierres_caja_${mes.value}.${type==='excel'?'xlsx':'pdf'}`;a.click();URL.revokeObjectURL(url)}catch{proxy.$alert.error('No se pudo exportar el reporte')}finally{downloading.value=null}}
 load()
 </script>
 

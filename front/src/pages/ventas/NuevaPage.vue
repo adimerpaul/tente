@@ -9,7 +9,7 @@
       <div class="col ellipsis"><div class="negocio__sub">Vendiendo en</div><div class="negocio__nombre ellipsis">{{actual.nombre}}</div></div>
       <div v-if="otros.length" class="row items-center no-wrap q-gutter-xs"><span class="negocio__cambiar gt-xs">Cambiar a</span><router-link v-for="c in otros" :key="c.id" :to="`/ventas/nueva/${c.id}`" class="negocio__otro" :aria-label="`Cambiar a ${c.nombre}`"><CarritoLogo :carrito="c" ancho="58px" alto="36px"/><q-tooltip>Cambiar a {{c.nombre}}; este pedido queda guardado</q-tooltip></router-link></div>
     </div>
-    <CajaPanel ref="panel" v-model="caja"/>
+    <CajaPanel ref="panel" v-model="caja" :carrito="actual"/>
     <div class="row q-col-gutter-sm">
       <!-- MENÚ -->
       <div class="col-12 col-md-7 col-lg-8">

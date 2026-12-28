@@ -38,9 +38,15 @@ class VentaController extends Controller
         $mov = MovimientoController::totales(fn () => MovimientoController::filtered(Movimiento::query(), $request));
         $efectivo = (float) (clone $query)->sum('monto_efectivo');
         $total = (float) (clone $query)->sum('total');
-        // Al mirar el turno completo, el efectivo en caja incluye el monto con que se abrió. El monto inicial
-        // es de la caja única, no de un carrito: viendo un solo carrito no se suma.
-        $apertura = $request->integer('caja_id') && ! Carrito::filtro($request) ? (float) Caja::whereKey($request->integer('caja_id'))->value('monto_apertura') : 0.0;
+        // Al mirar un turno, el efectivo en caja incluye el monto con que se abrió cada caja que se está viendo.
+        // El de una caja anterior de todo el local no es de un carrito: viendo uno solo no se suma.
+        $apertura = $request->boolean('turno') || $request->integer('caja_id')
+            ? (float) Carrito::aplicar(Caja::query(), $request)
+                ->when($request->boolean('turno'), fn ($q) => $q->delTurno($request))
+                ->when($request->integer('caja_id'), fn ($q, $id) => $q->whereKey($id))
+                ->when($request->integer('user_id'), fn ($q, $id) => $q->where('user_apertura_id', $id))
+                ->sum('monto_apertura')
+            : 0.0;
 
         return response()->json([
             'efectivo' => $efectivo,
@@ -83,8 +89,6 @@ class VentaController extends Controller
         ]);
 
         $venta = DB::transaction(function () use ($request, $data) {
-            $caja = Caja::actual(lock: true);
-            abort_unless($caja, 422, 'No tienes tu caja abierta. Abre la caja para poder vender');
             $items = [];
             $subtotal = 0;
             $carritoId = null;
@@ -102,9 +106,12 @@ class VentaController extends Controller
             }
 
             abort_unless(Carrito::permitido($request, $carritoId), 403, 'No puede vender en este carrito');
-            $carrito = CarritoModel::findOrFail($carritoId);
+            // Bloqueado: dos vendedores del mismo carrito no sacan el mismo número de pedido.
+            $carrito = CarritoModel::lockForUpdate()->findOrFail($carritoId);
             abort_unless($carrito->activo, 422, "{$carrito->nombre} está desactivado");
             abort_if(! empty($data['carrito']) && (int) $data['carrito'] !== $carrito->id, 422, "Los platos son de {$carrito->nombre}, no del carrito en el que está vendiendo");
+            $caja = Caja::actual($request->user()->id, $carrito->id, lock: true);
+            abort_unless((bool) $caja, 422, "No tienes tu caja abierta en {$carrito->nombre}. Ábrela para poder vender");
 
             $discount = round((float) ($data['descuento'] ?? 0), 2);
             abort_if($discount > $subtotal, 422, 'El descuento no puede superar el subtotal');
@@ -127,8 +134,7 @@ class VentaController extends Controller
             $esGenerico = ! $cliente || $cliente->id === Cliente::SIN_NOMBRE;
 
             // Número de pedido del turno por carrito: el cocinero y el cliente se guían por él. No se reinicia a medianoche.
-            $ticket = (int) Venta::where('caja_id', $caja->id)->where('carrito', $carrito->id)
-                ->lockForUpdate()->max('ticket') + 1;
+            $ticket = Caja::siguienteTicket($carrito->id);
 
             $sale = Venta::create([
                 'caja_id' => $caja->id,
@@ -216,17 +222,17 @@ class VentaController extends Controller
     // ── Cocina ───────────────────────────────────────────────
 
     /**
-     * Pedidos para la pantalla de cocina: los de hoy y los del turno abierto (aunque haya
-     * empezado antes de medianoche) que todavía no se entregaron,
+     * Pedidos para la pantalla de cocina: los de hoy y los de las cajas abiertas (aunque se hayan
+     * abierto antes de medianoche) que todavía no se entregaron,
      * más los últimos entregados para poder deshacer un toque equivocado.
      */
     public function cocina(Request $request)
     {
         $this->authorizeAction($request, 'Ver Cocina');
-        $cajaId = Caja::actual()?->id;
+        $cajas = Caja::where('abierta', 1)->pluck('id');
         $base = fn () => Venta::with('detalles:id,venta_id,nombre,cantidad,observacion')
             ->where('estado', 'COMPLETADA')
-            ->where(fn ($q) => $q->whereDate('fecha', today())->when($cajaId, fn ($q) => $q->orWhere('caja_id', $cajaId)))
+            ->where(fn ($q) => $q->whereDate('fecha', today())->orWhereIn('caja_id', $cajas))
             ->when(Carrito::filtro($request), fn ($q, $ids) => $q->whereIn('carrito', $ids));
 
         return response()->json([
@@ -412,6 +418,9 @@ class VentaController extends Controller
         }
         if ($cajaId = $request->integer('caja_id')) {
             $query->where('caja_id', $cajaId);
+        }
+        if ($request->boolean('turno')) {
+            $query->whereIn('caja_id', Caja::delTurno($request)->pluck('id'));
         }
         if ($clienteId = $request->integer('cliente_id')) {
             $query->where('cliente_id', $clienteId);
